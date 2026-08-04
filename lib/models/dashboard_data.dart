@@ -22,6 +22,10 @@ class DashboardData {
   final int employeesOnBreak;
   final DateTime lastUpdated;
   final List<AlertItem> alerts;
+  final double expensesToday;
+  final double expensesMonth;
+  final double netProfitToday;
+  final double netProfitMonth;
 
   DashboardData({
     required this.establishmentId,
@@ -47,6 +51,10 @@ class DashboardData {
     this.employeesOnBreak = 0,
     required this.lastUpdated,
     this.alerts = const [],
+    this.expensesToday = 0,
+    this.expensesMonth = 0,
+    this.netProfitToday = 0,
+    this.netProfitMonth = 0,
   });
 
   factory DashboardData.empty(String establishmentId) {
@@ -81,6 +89,10 @@ class DashboardData {
       employeesOnBreak: map['employeesOnBreak'] ?? 0,
       lastUpdated: DateTime.parse(map['lastUpdated'] ?? DateTime.now().toIso8601String()),
       alerts: (map['alerts'] as List?)?.map((a) => AlertItem.fromMap(a)).toList() ?? [],
+      expensesToday: (map['expensesToday'] ?? 0).toDouble(),
+      expensesMonth: (map['expensesMonth'] ?? 0).toDouble(),
+      netProfitToday: (map['netProfitToday'] ?? 0).toDouble(),
+      netProfitMonth: (map['netProfitMonth'] ?? 0).toDouble(),
     );
   }
 
@@ -109,6 +121,10 @@ class DashboardData {
       'employeesOnBreak': employeesOnBreak,
       'lastUpdated': lastUpdated.toIso8601String(),
       'alerts': alerts.map((a) => a.toMap()).toList(),
+      'expensesToday': expensesToday,
+      'expensesMonth': expensesMonth,
+      'netProfitToday': netProfitToday,
+      'netProfitMonth': netProfitMonth,
     };
   }
 

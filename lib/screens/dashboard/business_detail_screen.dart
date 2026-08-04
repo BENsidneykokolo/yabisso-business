@@ -6,6 +6,7 @@ import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
 import '../../models/dashboard_data.dart';
 import '../../services/sync_service.dart';
+import '../../services/firestore_sync_service.dart';
 import '../../widgets/app_logo.dart';
 
 class BusinessDetailScreen extends StatefulWidget {
@@ -40,26 +41,39 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
   }
 
   void _startSync() {
-    if (_establishment != null) {
+    if (_establishment == null) return;
+
+    if (_establishment!.token == 'firestore') {
+      FirestoreSyncService.instance.startListening(_establishment!.id);
+      _subscription = FirestoreSyncService.instance.dashboardStream.listen((data) {
+        if (mounted) {
+          setState(() {
+            _dashboard = data;
+            _connectionStatus = 'Connecte (Firebase)';
+            _lastError = null;
+          });
+        }
+      });
+    } else {
       SyncService.instance.startSync(_establishment!);
+      _subscription = SyncService.instance.dashboardStream.listen((data) {
+        if (mounted) {
+          setState(() {
+            _dashboard = data;
+            _connectionStatus = 'Connecte';
+            _lastError = null;
+          });
+        }
+      });
+      _statusSubscription = SyncService.instance.connectionStatusStream.listen((status) {
+        if (mounted) {
+          setState(() {
+            _lastError = status;
+            _connectionStatus = status;
+          });
+        }
+      });
     }
-    _subscription = SyncService.instance.dashboardStream.listen((data) {
-      if (mounted) {
-        setState(() {
-          _dashboard = data;
-          _connectionStatus = 'Connecte';
-          _lastError = null;
-        });
-      }
-    });
-    _statusSubscription = SyncService.instance.connectionStatusStream.listen((status) {
-      if (mounted) {
-        setState(() {
-          _lastError = status;
-          _connectionStatus = status;
-        });
-      }
-    });
   }
 
   @override
@@ -67,6 +81,7 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
     _subscription?.cancel();
     _statusSubscription?.cancel();
     SyncService.instance.stopSync();
+    FirestoreSyncService.instance.stopListening();
     super.dispose();
   }
 
@@ -133,6 +148,8 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
                   _buildConnectionBanner(),
                   const SizedBox(height: 16),
                   _buildRevenueCards(),
+                  const SizedBox(height: 16),
+                  _buildProfitSection(),
                   const SizedBox(height: 16),
                   _buildActivityGrid(),
                   const SizedBox(height: 16),
@@ -268,6 +285,68 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
           Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
           const SizedBox(height: 2),
           Text(label, style: TextStyle(fontSize: 10, color: Colors.grey[600])),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfitSection() {
+    final d = _dashboard!;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.trending_up, color: Color(0xFF1D9E75), size: 20),
+              const SizedBox(width: 8),
+              const Text('Benefices', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: _buildProfitItem('Depenses jour', d.expensesToday, AppColors.primaryRed)),
+              const SizedBox(width: 8),
+              Expanded(child: _buildProfitItem('Depenses mois', d.expensesMonth, AppColors.primaryAmber)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _buildProfitItem('Benefice jour', d.netProfitToday, const Color(0xFF1D9E75))),
+              const SizedBox(width: 8),
+              Expanded(child: _buildProfitItem('Benefice mois', d.netProfitMonth, AppColors.primaryBlue)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfitItem(String label, double amount, Color color) {
+    final isNegative = amount < 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: (isNegative ? Colors.red : color).withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+          const SizedBox(height: 4),
+          Text(
+            '${isNegative ? '-' : ''}${(amount.abs() / 1000).toStringAsFixed(0)}K FC',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: isNegative ? Colors.red : color),
+          ),
         ],
       ),
     );

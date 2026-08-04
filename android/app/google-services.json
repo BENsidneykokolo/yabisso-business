@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "74413643818",
+    "project_id": "yabisso-business",
+    "storage_bucket": "yabisso-business.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:74413643818:android:1aa65021ff05c66e434b53",
+        "android_client_info": {
+          "package_name": "com.yabiso.yabiso_business"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQWkYtcfczNCvVK4WHhlYvc2RZZ_L26Hk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

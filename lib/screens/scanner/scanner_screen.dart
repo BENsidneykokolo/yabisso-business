@@ -130,6 +130,97 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
+  void _connectFirestore() {
+    final shopIdController = TextEditingController();
+    final nameController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.cloud, color: Color(0xFFFBBC05), size: 24),
+            SizedBox(width: 8),
+            Text('Connexion Firebase'),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Connectez-vous via Firestore pour une sync temps réel.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Nom de la boutique',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.store),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: shopIdController,
+                decoration: const InputDecoration(
+                  labelText: 'ID Boutique (Firestore)',
+                  hintText: 'ex: ma_boutique_123',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.key),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final shopId = shopIdController.text.trim();
+              final name = nameController.text.trim();
+              if (shopId.isEmpty || name.isEmpty) return;
+              Navigator.pop(ctx);
+
+              final establishment = Establishment(
+                id: shopId,
+                name: name,
+                type: 'boutique',
+                url: null,
+                publicUrl: null,
+                token: 'firestore',
+                port: 0,
+                connectedAt: DateTime.now(),
+              );
+
+              await DatabaseHelper.instance.insertEstablishment(establishment);
+
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('$name connecté via Firebase !'),
+                    backgroundColor: const Color(0xFF1D9E75),
+                  ),
+                );
+                context.go('/businesses');
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFBBC05),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Connecter'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _addManually() {
     final nameController = TextEditingController();
     final urlController = TextEditingController();
@@ -360,13 +451,27 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                   const SizedBox(height: 16),
-                  TextButton.icon(
-                    onPressed: _addManually,
-                    icon: const Icon(Icons.language, color: AppColors.primaryGreen),
-                    label: const Text(
-                      'Connexion a distance',
-                      style: TextStyle(color: AppColors.primaryGreen, fontSize: 15),
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        onPressed: _addManually,
+                        icon: const Icon(Icons.wifi, color: AppColors.primaryGreen),
+                        label: const Text(
+                          'WiFi / Internet',
+                          style: TextStyle(color: AppColors.primaryGreen, fontSize: 14),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      TextButton.icon(
+                        onPressed: _connectFirestore,
+                        icon: const Icon(Icons.cloud, color: Color(0xFFFBBC05)),
+                        label: const Text(
+                          'Firebase',
+                          style: TextStyle(color: Color(0xFFFBBC05), fontSize: 14),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

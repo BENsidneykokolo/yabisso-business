@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dashboard_data.dart';
 import '../database/database_helper.dart';
 import '../models/establishment.dart';
@@ -26,13 +27,29 @@ class SyncService {
   int _consecutiveFailures = 0;
   String? _lastConnectionInfo;
 
-  void startSync(Establishment establishment) {
+  Future<void> startSync(Establishment establishment) async {
     _syncTimer?.cancel();
     _consecutiveFailures = 0;
     _fetchDashboardData(establishment);
-    _syncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+
+    final prefs = await SharedPreferences.getInstance();
+    final frequencyKey = prefs.getString('sync_frequency') ?? '15s';
+    final seconds = _parseFrequency(frequencyKey);
+
+    _syncTimer = Timer.periodic(Duration(seconds: seconds), (_) {
       _fetchDashboardData(establishment);
     });
+  }
+
+  int _parseFrequency(String key) {
+    switch (key) {
+      case '1m': return 60;
+      case '5m': return 300;
+      case '15m': return 900;
+      case '30m': return 1800;
+      case '1h': return 3600;
+      default: return 15;
+    }
   }
 
   void stopSync() {
@@ -167,6 +184,10 @@ class SyncService {
           employeesPresent: vendorsTotal['active'] ?? vendorsTotal['total'] ?? 0,
           employeesAbsent: 0,
           employeesOnBreak: 0,
+          expensesToday: (kpi['expenses_today'] ?? 0).toDouble(),
+          expensesMonth: (kpi['expenses_month'] ?? 0).toDouble(),
+          netProfitToday: (kpi['net_profit_today'] ?? 0).toDouble(),
+          netProfitMonth: (kpi['net_profit_month'] ?? 0).toDouble(),
           lastUpdated: now,
           alerts: alerts,
         );
