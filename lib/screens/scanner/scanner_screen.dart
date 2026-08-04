@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:http/http.dart' as http;
 import '../../core/theme/app_theme.dart';
 import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
@@ -49,14 +50,43 @@ class _ScannerScreenState extends State<ScannerScreen> {
       final isYabissoQR = data['type'] == 'yabisso establishment' ||
           data['url'] != null;
 
+      if (!isYabissoQR) {
+        throw Exception('QR Code non reconnu');
+      }
+
+      final url = data['url'] as String?;
+      final publicUrl = data['public_url'] as String?;
+      final token = data['token'] as String?;
+
+      if (url == null || token == null) {
+        throw Exception('QR Code incomplet (url ou token manquant)');
+      }
+
+      // Test connection: try local first, then public
+      String? workingUrl;
+      
+      // Test local
+      if (await _testConnection(url, token)) {
+        workingUrl = url;
+      }
+      // Test public
+      else if (publicUrl != null && await _testConnection(publicUrl, token)) {
+        workingUrl = publicUrl;
+      }
+      // Try manual URL if user has one saved
+      else {
+        workingUrl = url; // Default to local, will be tested later
+      }
+
       final establishment = Establishment(
         id: data['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
         name: data['name'] ?? data['id'] ?? 'Etablissement',
         type: data['type'] ?? 'restaurant',
         address: data['address'],
         phone: data['phone'],
-        url: data['url'],
-        token: data['token'],
+        url: url,
+        publicUrl: publicUrl ?? workingUrl,
+        token: token,
         port: data['port'] ?? 8081,
         publicKey: data['publicKey'],
         certificate: data['certificate'],
@@ -66,9 +96,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
       await DatabaseHelper.instance.insertEstablishment(establishment);
 
       if (mounted) {
+        final connectionType = workingUrl == url ? 'local' : 'Internet';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${establishment.name} connecte avec succes !'),
+            content: Text('${establishment.name} connecte via $connectionType !'),
             backgroundColor: AppColors.primaryGreen,
           ),
         );
@@ -87,89 +118,179 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
+  Future<bool> _testConnection(String url, String token) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$url/api/owner/ping'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 5));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _addManually() {
     final nameController = TextEditingController();
     final urlController = TextEditingController();
     final tokenController = TextEditingController();
     final typeController = TextEditingController(text: 'restaurant');
     final addressController = TextEditingController();
+    final publicUrlController = TextEditingController();
+    bool _isTesting = false;
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Ajouter manuellement'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Nom de l\'etablissement'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: 'restaurant',
-                decoration: const InputDecoration(labelText: 'Type'),
-                items: const [
-                  DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
-                  DropdownMenuItem(value: 'hotel', child: Text('Hotel')),
-                  DropdownMenuItem(value: 'boutique', child: Text('Boutique')),
-                  DropdownMenuItem(value: 'pharmacie', child: Text('Pharmacie')),
-                  DropdownMenuItem(value: 'bar', child: Text('Bar')),
-                  DropdownMenuItem(value: 'supermarche', child: Text('Supermarche')),
-                  DropdownMenuItem(value: 'ecole', child: Text('Ecole')),
-                  DropdownMenuItem(value: 'hopital', child: Text('Hopital')),
-                ],
-                onChanged: (v) => typeController.text = v ?? 'restaurant',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: urlController,
-                decoration: const InputDecoration(
-                  labelText: 'URL du serveur',
-                  hintText: 'http://192.168.1.100:8081',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Connexion a distance'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Connectez-vous a votre boutique depuis n\'importe ou.',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: tokenController,
-                decoration: const InputDecoration(labelText: 'Token de connexion'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: addressController,
-                decoration: const InputDecoration(labelText: 'Adresse (optionnel)'),
-              ),
-            ],
+                const SizedBox(height: 16),
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de l\'etablissement',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: 'restaurant',
+                  decoration: const InputDecoration(
+                    labelText: 'Type',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'restaurant', child: Text('Restaurant')),
+                    DropdownMenuItem(value: 'hotel', child: Text('Hotel')),
+                    DropdownMenuItem(value: 'boutique', child: Text('Boutique')),
+                    DropdownMenuItem(value: 'pharmacie', child: Text('Pharmacie')),
+                    DropdownMenuItem(value: 'bar', child: Text('Bar')),
+                    DropdownMenuItem(value: 'supermarche', child: Text('Supermarche')),
+                    DropdownMenuItem(value: 'ecole', child: Text('Ecole')),
+                    DropdownMenuItem(value: 'hopital', child: Text('Hopital')),
+                  ],
+                  onChanged: (v) => typeController.text = v ?? 'restaurant',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: urlController,
+                  decoration: const InputDecoration(
+                    labelText: 'URL locale (optionnel)',
+                    hintText: 'http://192.168.1.100:8081',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: publicUrlController,
+                  decoration: const InputDecoration(
+                    labelText: 'URL publique / Internet',
+                    hintText: 'http://85.12.34.56:8081',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Entrez l\'IP publique ou le domaine de votre boutique pour vous connecter a distance.',
+                  style: TextStyle(color: Colors.grey, fontSize: 11),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: tokenController,
+                  decoration: const InputDecoration(
+                    labelText: 'Token de connexion',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: addressController,
+                  decoration: const InputDecoration(
+                    labelText: 'Adresse (optionnel)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _isTesting ? null : () async {
+                      final url = publicUrlController.text.isNotEmpty
+                          ? publicUrlController.text
+                          : urlController.text;
+                      final token = tokenController.text;
+                      if (url.isEmpty || token.isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(
+                            content: Text('Entrez une URL et un token'),
+                            backgroundColor: AppColors.primaryRed,
+                          ),
+                        );
+                        return;
+                      }
+                      setDialogState(() => _isTesting = true);
+                      final ok = await _testConnection(url, token);
+                      setDialogState(() => _isTesting = false);
+                      if (mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text(ok ? 'Connexion reussie !' : 'Echec de connexion'),
+                            backgroundColor: ok ? AppColors.primaryGreen : AppColors.primaryRed,
+                          ),
+                        );
+                      }
+                    },
+                    icon: _isTesting
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.wifi_find, size: 18),
+                    label: Text(_isTesting ? 'Test en cours...' : 'Tester la connexion'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primaryBlue,
+                      side: const BorderSide(color: AppColors.primaryBlue),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (nameController.text.isEmpty) return;
+                final est = Establishment(
+                  id: DateTime.now().millisecondsSinceEpoch.toString(),
+                  name: nameController.text,
+                  type: typeController.text,
+                  address: addressController.text.isNotEmpty ? addressController.text : null,
+                  url: urlController.text.isNotEmpty ? urlController.text : null,
+                  publicUrl: publicUrlController.text.isNotEmpty ? publicUrlController.text : null,
+                  token: tokenController.text.isNotEmpty ? tokenController.text : null,
+                  connectedAt: DateTime.now(),
+                );
+                await DatabaseHelper.instance.insertEstablishment(est);
+                if (mounted) {
+                  Navigator.pop(ctx);
+                  context.go('/businesses');
+                }
+              },
+              child: const Text('Connecter'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Annuler'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (nameController.text.isEmpty) return;
-              final est = Establishment(
-                id: DateTime.now().millisecondsSinceEpoch.toString(),
-                name: nameController.text,
-                type: typeController.text,
-                address: addressController.text.isNotEmpty ? addressController.text : null,
-                url: urlController.text.isNotEmpty ? urlController.text : null,
-                token: tokenController.text.isNotEmpty ? tokenController.text : null,
-                connectedAt: DateTime.now(),
-              );
-              await DatabaseHelper.instance.insertEstablishment(est);
-              if (mounted) {
-                Navigator.pop(ctx);
-                context.go('/businesses');
-              }
-            },
-            child: const Text('Ajouter'),
-          ),
-        ],
       ),
     );
   }
@@ -233,12 +354,17 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     'Alignez le QR Code dans le cadre',
                     style: TextStyle(color: Colors.white70, fontSize: 14),
                   ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Ou connectez-vous a distance',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
                   const SizedBox(height: 16),
                   TextButton.icon(
                     onPressed: _addManually,
-                    icon: const Icon(Icons.edit, color: AppColors.primaryGreen),
+                    icon: const Icon(Icons.language, color: AppColors.primaryGreen),
                     label: const Text(
-                      'Ajouter manuellement',
+                      'Connexion a distance',
                       style: TextStyle(color: AppColors.primaryGreen, fontSize: 15),
                     ),
                   ),

@@ -6,6 +6,7 @@ import '../screens/business_list/business_list_screen.dart';
 import '../screens/dashboard/business_detail_screen.dart';
 import '../screens/remote_control/remote_control_screen.dart';
 import '../screens/settings/owner_settings_screen.dart';
+import '../screens/pointage/pointage_history_screen.dart';
 
 class AppRouter {
   static final router = GoRouter(
@@ -35,6 +36,13 @@ class AppRouter {
         builder: (context, state) {
           final id = state.pathParameters['id']!;
           return RemoteControlScreen(establishmentId: id);
+        },
+      ),
+      GoRoute(
+        path: '/business/:id/pointage',
+        builder: (context, state) {
+          final id = state.pathParameters['id']!;
+          return PointageHistoryScreen(establishmentId: id);
         },
       ),
       GoRoute(

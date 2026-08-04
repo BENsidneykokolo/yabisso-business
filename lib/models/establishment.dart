@@ -5,6 +5,7 @@ class Establishment {
   final String? address;
   final String? phone;
   final String? url;
+  final String? publicUrl;
   final String? token;
   final int port;
   final String? publicKey;
@@ -21,6 +22,7 @@ class Establishment {
     this.address,
     this.phone,
     this.url,
+    this.publicUrl,
     this.token,
     this.port = 8081,
     this.publicKey,
@@ -39,6 +41,7 @@ class Establishment {
       'address': address,
       'phone': phone,
       'url': url,
+      'publicUrl': publicUrl,
       'token': token,
       'port': port,
       'publicKey': publicKey,
@@ -58,6 +61,7 @@ class Establishment {
       address: map['address'],
       phone: map['phone'],
       url: map['url'],
+      publicUrl: map['publicUrl'],
       token: map['token'],
       port: map['port'] ?? 8081,
       publicKey: map['publicKey'],
@@ -91,6 +95,7 @@ class Establishment {
     String? address,
     String? phone,
     String? url,
+    String? publicUrl,
     String? token,
     int? port,
     String? publicKey,
@@ -107,6 +112,7 @@ class Establishment {
       address: address ?? this.address,
       phone: phone ?? this.phone,
       url: url ?? this.url,
+      publicUrl: publicUrl ?? this.publicUrl,
       token: token ?? this.token,
       port: port ?? this.port,
       publicKey: publicKey ?? this.publicKey,

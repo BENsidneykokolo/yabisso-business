@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
+import '../../widgets/app_logo.dart';
 
 class BusinessListScreen extends StatefulWidget {
   const BusinessListScreen({super.key});
@@ -58,7 +59,14 @@ class _BusinessListScreenState extends State<BusinessListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mes Entreprises'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppLogo(size: 30),
+            SizedBox(width: 10),
+            Text('Proprio'),
+          ],
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.settings),

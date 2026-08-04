@@ -6,6 +6,7 @@ import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
 import '../../models/dashboard_data.dart';
 import '../../services/sync_service.dart';
+import '../../widgets/app_logo.dart';
 
 class BusinessDetailScreen extends StatefulWidget {
   final String establishmentId;
@@ -19,7 +20,10 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
   Establishment? _establishment;
   DashboardData? _dashboard;
   StreamSubscription<DashboardData>? _subscription;
+  StreamSubscription<String>? _statusSubscription;
   bool _isRefreshing = false;
+  String _connectionStatus = 'Connexion...';
+  String? _lastError;
 
   @override
   void initState() {
@@ -40,13 +44,28 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
       SyncService.instance.startSync(_establishment!);
     }
     _subscription = SyncService.instance.dashboardStream.listen((data) {
-      if (mounted) setState(() => _dashboard = data);
+      if (mounted) {
+        setState(() {
+          _dashboard = data;
+          _connectionStatus = 'Connecte';
+          _lastError = null;
+        });
+      }
+    });
+    _statusSubscription = SyncService.instance.connectionStatusStream.listen((status) {
+      if (mounted) {
+        setState(() {
+          _lastError = status;
+          _connectionStatus = status;
+        });
+      }
     });
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
+    _statusSubscription?.cancel();
     SyncService.instance.stopSync();
     super.dispose();
   }
@@ -64,16 +83,34 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_establishment?.name ?? 'Chargement...'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppLogo(size: 28),
+            const SizedBox(width: 8),
+            Flexible(child: Text(_establishment?.name ?? 'Chargement...', overflow: TextOverflow.ellipsis)),
+          ],
+        ),
         actions: [
           IconButton(
             icon: Icon(_isRefreshing ? Icons.hourglass_empty : Icons.refresh),
             onPressed: _refreshData,
           ),
+          if (_establishment?.publicUrl != null)
+            IconButton(
+              icon: const Icon(Icons.edit_location),
+              onPressed: _showUrlDialog,
+              tooltip: 'Modifier URL',
+            ),
           IconButton(
             icon: const Icon(Icons.gamepad),
             onPressed: () => context.push('/business/${widget.establishmentId}/control'),
             tooltip: 'Controle a distance',
+          ),
+          IconButton(
+            icon: const Icon(Icons.access_time),
+            onPressed: () => context.push('/business/${widget.establishmentId}/pointage'),
+            tooltip: 'Historique pointage',
           ),
         ],
       ),
@@ -123,45 +160,81 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
     final methodNames = {
       ConnectionMethod.wifi: 'WiFi Local',
       ConnectionMethod.lan: 'Reseau Local',
-      ConnectionMethod.p2p: 'P2P Direct',
-      ConnectionMethod.relay: 'Relais Yabiso',
+      ConnectionMethod.remote: 'Internet',
+      ConnectionMethod.offline: 'Hors ligne',
     };
     final methodColors = {
       ConnectionMethod.wifi: AppColors.primaryGreen,
       ConnectionMethod.lan: AppColors.primaryBlue,
-      ConnectionMethod.p2p: AppColors.primaryAmber,
-      ConnectionMethod.relay: Colors.purple,
+      ConnectionMethod.remote: AppColors.primaryAmber,
+      ConnectionMethod.offline: Colors.grey,
     };
+
+    final isConnected = _dashboard != null;
+    final displayColor = isConnected ? methodColors[method]! : Colors.grey;
+    final displayText = isConnected
+        ? 'Connecte via ${methodNames[method]}'
+        : _lastError ?? 'Connexion en cours...';
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: methodColors[method]!.withValues(alpha: 0.1),
+        color: displayColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: methodColors[method]!),
+        border: Border.all(color: displayColor),
       ),
       child: Row(
         children: [
-          Icon(Icons.wifi, color: methodColors[method], size: 20),
-          const SizedBox(width: 8),
-          Text(
-            'Connecte via ${methodNames[method]}',
-            style: TextStyle(color: methodColors[method], fontWeight: FontWeight.w600, fontSize: 13),
+          Icon(
+            isConnected ? Icons.wifi : Icons.wifi_off,
+            color: displayColor,
+            size: 20,
           ),
-          const Spacer(),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: AppColors.primaryGreen,
-              shape: BoxShape.circle,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayText,
+                  style: TextStyle(color: displayColor, fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                if (_establishment?.publicUrl != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'URL: ${_establishment!.publicUrl}',
+                    style: TextStyle(color: Colors.grey[500], fontSize: 10),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(width: 4),
-          Text(
-            'En direct',
-            style: TextStyle(color: Colors.grey[600], fontSize: 12),
-          ),
+          if (!isConnected)
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: displayColor,
+              ),
+            ),
+          if (isConnected) ...[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: AppColors.primaryGreen,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'En direct',
+              style: TextStyle(color: Colors.grey[600], fontSize: 12),
+            ),
+          ],
         ],
       ),
     );
@@ -338,6 +411,74 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
           ),
         )),
       ],
+    );
+  }
+
+  void _showUrlDialog() {
+    if (_establishment == null) return;
+    final publicController = TextEditingController(text: _establishment!.publicUrl ?? '');
+    final localController = TextEditingController(text: _establishment!.url ?? '');
+    
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('URLs de connexion'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: localController,
+              decoration: const InputDecoration(
+                labelText: 'URL locale',
+                hintText: 'http://192.168.1.100:8081',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: publicController,
+              decoration: const InputDecoration(
+                labelText: 'URL publique / Internet',
+                hintText: 'http://85.12.34.56:8081',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Modifiez l\'URL si la connexion a distance ne fonctionne pas.',
+              style: TextStyle(color: Colors.grey, fontSize: 11),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final updated = _establishment!.copyWith(
+                url: localController.text.isNotEmpty ? localController.text : null,
+                publicUrl: publicController.text.isNotEmpty ? publicController.text : null,
+              );
+              await DatabaseHelper.instance.insertEstablishment(updated);
+              if (mounted) {
+                setState(() => _establishment = updated);
+                Navigator.pop(ctx);
+                SyncService.instance.startSync(updated);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('URLs mises a jour'),
+                    backgroundColor: AppColors.primaryGreen,
+                  ),
+                );
+              }
+            },
+            child: const Text('Sauvegarder'),
+          ),
+        ],
+      ),
     );
   }
 }

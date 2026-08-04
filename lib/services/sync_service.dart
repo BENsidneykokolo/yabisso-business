@@ -5,7 +5,7 @@ import '../models/dashboard_data.dart';
 import '../database/database_helper.dart';
 import '../models/establishment.dart';
 
-enum ConnectionMethod { wifi, lan, p2p, relay, offline }
+enum ConnectionMethod { wifi, lan, remote, offline }
 
 class SyncService {
   static final SyncService instance = SyncService._init();
@@ -14,16 +14,23 @@ class SyncService {
   final _dashboardStreamController = StreamController<DashboardData>.broadcast();
   Stream<DashboardData> get dashboardStream => _dashboardStreamController.stream;
 
+  final _connectionStatusController = StreamController<String>.broadcast();
+  Stream<String> get connectionStatusStream => _connectionStatusController.stream;
+
   Timer? _syncTimer;
   ConnectionMethod _currentMethod = ConnectionMethod.offline;
   ConnectionMethod get currentMethod => _currentMethod;
   String? _lastError;
   String? get lastError => _lastError;
+  String? _activeUrl;
+  int _consecutiveFailures = 0;
+  String? _lastConnectionInfo;
 
   void startSync(Establishment establishment) {
     _syncTimer?.cancel();
+    _consecutiveFailures = 0;
     _fetchDashboardData(establishment);
-    _syncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _syncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       _fetchDashboardData(establishment);
     });
   }
@@ -35,36 +42,93 @@ class SyncService {
 
   Future<void> _fetchDashboardData(Establishment establishment) async {
     if (establishment.url == null || establishment.token == null) {
-      _lastError = 'Pas de connexion configurée';
+      _lastError = 'Pas de connexion configuree';
+      _connectionStatusController.add(_lastError!);
       return;
     }
 
+    // Build list of URLs to try: active (cached), local, then public
+    final urls = <_UrlCandidate>[];
+    if (_activeUrl != null) {
+      urls.add(_UrlCandidate(_activeUrl!, 'Cache', ConnectionMethod.wifi));
+    }
+    
+    final localUrl = establishment.url!;
+    if (!urls.any((u) => u.url == localUrl)) {
+      urls.add(_UrlCandidate(localUrl, 'Local', ConnectionMethod.wifi));
+    }
+    
+    // Try public URL (from QR code or manual entry)
+    final publicUrl = establishment.publicUrl;
+    if (publicUrl != null && !urls.any((u) => u.url == publicUrl)) {
+      urls.add(_UrlCandidate(publicUrl, 'Public', ConnectionMethod.remote));
+    }
+
+    for (final candidate in urls) {
+      try {
+        final success = await _tryFetchDashboard(candidate.url, establishment);
+        if (success) {
+          _activeUrl = candidate.url;
+          _currentMethod = candidate.method;
+          _lastConnectionInfo = candidate.label;
+          _consecutiveFailures = 0;
+          return;
+        }
+      } catch (_) {}
+    }
+
+    // All URLs failed
+    _consecutiveFailures++;
+    _lastError = _consecutiveFailures > 3
+        ? 'Serveur inaccessible ($_consecutiveFailures echecs)'
+        : 'Serveur inaccessible';
+    _currentMethod = ConnectionMethod.offline;
+    _connectionStatusController.add(_lastError!);
+    
+    final cached = await DatabaseHelper.instance.getCachedDashboardData(establishment.id);
+    if (cached != null) {
+      _dashboardStreamController.add(cached);
+    }
+  }
+
+  Future<bool> _tryFetchDashboard(String url, Establishment establishment) async {
     try {
-      final url = '${establishment.url}/api/owner/dashboard';
+      // Longer timeout for remote connections (15s vs 8s)
+      final isRemote = !url.startsWith('http://192.168.') && !url.startsWith('http://10.');
+      final timeout = Duration(seconds: isRemote ? 15 : 8);
+
       final response = await http.get(
-        Uri.parse(url),
+        Uri.parse('$url/api/owner/dashboard'),
         headers: {
           'Authorization': 'Bearer ${establishment.token}',
           'Content-Type': 'application/json',
         },
-      ).timeout(const Duration(seconds: 10));
+      ).timeout(timeout);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final kpi = data['kpi'] as Map<String, dynamic>? ?? {};
         final inventory = data['inventory'] as Map<String, dynamic>? ?? {};
         final customers = data['customers'] as Map<String, dynamic>? ?? {};
-        final recentSales = data['recent_sales'] as List? ?? [];
 
         final now = DateTime.now();
 
         final alerts = <AlertItem>[];
         final lowStock = inventory['low_stock'] ?? 0;
+        final outOfStock = inventory['out_of_stock'] ?? 0;
         if (lowStock > 0) {
           alerts.add(AlertItem(
             id: 'stock_${now.millisecondsSinceEpoch}',
             type: 'warning',
             message: '$lowStock produit(s) en stock faible',
+            timestamp: now,
+          ));
+        }
+        if (outOfStock > 0) {
+          alerts.add(AlertItem(
+            id: 'oos_${now.millisecondsSinceEpoch}',
+            type: 'warning',
+            message: '$outOfStock produit(s) en rupture de stock',
             timestamp: now,
           ));
         }
@@ -78,6 +142,8 @@ class SyncService {
             timestamp: now,
           ));
         }
+
+        final vendorsTotal = data['vendors'] as Map<String, dynamic>? ?? {};
 
         final dashboardData = DashboardData(
           establishmentId: establishment.id,
@@ -97,68 +163,197 @@ class SyncService {
           delayedOrders: 0,
           drinksInPreparation: 0,
           lowStockProducts: lowStock,
-          outOfStockProducts: 0,
-          employeesPresent: 0,
+          outOfStockProducts: outOfStock,
+          employeesPresent: vendorsTotal['active'] ?? vendorsTotal['total'] ?? 0,
           employeesAbsent: 0,
           employeesOnBreak: 0,
           lastUpdated: now,
           alerts: alerts,
         );
 
-        _currentMethod = ConnectionMethod.wifi;
         _lastError = null;
         _dashboardStreamController.add(dashboardData);
 
         await DatabaseHelper.instance.cacheDashboardData(establishment.id, dashboardData);
+        return true;
       } else if (response.statusCode == 401) {
         _lastError = 'Token invalide. Re-scanez le QR Code.';
         _currentMethod = ConnectionMethod.offline;
-      } else {
-        _lastError = 'Erreur serveur: ${response.statusCode}';
-        _currentMethod = ConnectionMethod.offline;
+        _connectionStatusController.add(_lastError!);
+        return true; // Stop trying, auth error
       }
+      return false;
     } on TimeoutException {
-      _lastError = 'Serveur inaccessible (timeout)';
-      _currentMethod = ConnectionMethod.offline;
+      return false;
     } catch (e) {
-      _lastError = 'Erreur: $e';
-      _currentMethod = ConnectionMethod.offline;
-
-      final cached = await DatabaseHelper.instance.getCachedDashboardData(establishment.id);
-      if (cached != null) {
-        _dashboardStreamController.add(cached);
-      }
+      return false;
     }
   }
 
   Future<bool> sendCommand(String establishmentId, String command, Map<String, dynamic>? payload) async {
     final establishment = await DatabaseHelper.instance.getEstablishment(establishmentId);
-    if (establishment == null || establishment.url == null || establishment.token == null) {
-      return false;
-    }
+    if (establishment == null || establishment.token == null) return false;
 
-    try {
-      final url = '${establishment.url}/api/owner/command';
-      final response = await http.post(
-        Uri.parse(url),
-        headers: {
-          'Authorization': 'Bearer ${establishment.token}',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'command': command,
-          'payload': payload,
-        }),
-      ).timeout(const Duration(seconds: 10));
+    final urls = <String>[];
+    if (_activeUrl != null) urls.add(_activeUrl!);
+    if (establishment.url != null && !urls.contains(establishment.url)) urls.add(establishment.url!);
+    if (establishment.publicUrl != null && !urls.contains(establishment.publicUrl)) urls.add(establishment.publicUrl!);
 
-      return response.statusCode == 200;
-    } catch (e) {
-      return false;
+    for (final url in urls) {
+      try {
+        final isRemote = !url.startsWith('http://192.168.') && !url.startsWith('http://10.');
+        final response = await http.post(
+          Uri.parse('$url/api/owner/command'),
+          headers: {
+            'Authorization': 'Bearer ${establishment.token}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'command': command,
+            'payload': payload,
+          }),
+        ).timeout(Duration(seconds: isRemote ? 15 : 10));
+
+        if (response.statusCode == 200) return true;
+      } catch (_) {}
     }
+    return false;
   }
 
   void dispose() {
     _syncTimer?.cancel();
     _dashboardStreamController.close();
+    _connectionStatusController.close();
   }
+
+  // === CRUD HELPERS ===
+  String? _getEstablishmentUrl(Establishment est) {
+    // Try active, local, then public
+    if (_activeUrl != null) return _activeUrl;
+    if (est.url != null) return est.url;
+    if (est.publicUrl != null) return est.publicUrl;
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchProducts(Establishment establishment) async {
+    if (establishment.token == null) return [];
+    final urls = <String>[];
+    if (_activeUrl != null) urls.add(_activeUrl!);
+    if (establishment.url != null && !urls.contains(establishment.url)) urls.add(establishment.url!);
+    if (establishment.publicUrl != null && !urls.contains(establishment.publicUrl)) urls.add(establishment.publicUrl!);
+
+    for (final url in urls) {
+      try {
+        final response = await http.get(
+          Uri.parse('$url/api/owner/products'),
+          headers: {'Authorization': 'Bearer ${establishment.token}'},
+        ).timeout(const Duration(seconds: 10));
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          return List<Map<String, dynamic>>.from(data['products'] ?? []);
+        }
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  Future<List<Map<String, dynamic>>> fetchVendors(Establishment establishment) async {
+    if (establishment.token == null) return [];
+    final urls = <String>[];
+    if (_activeUrl != null) urls.add(_activeUrl!);
+    if (establishment.url != null && !urls.contains(establishment.url)) urls.add(establishment.url!);
+    if (establishment.publicUrl != null && !urls.contains(establishment.publicUrl)) urls.add(establishment.publicUrl!);
+
+    for (final url in urls) {
+      try {
+        final response = await http.get(
+          Uri.parse('$url/api/owner/vendors'),
+          headers: {'Authorization': 'Bearer ${establishment.token}'},
+        ).timeout(const Duration(seconds: 10));
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          return List<Map<String, dynamic>>.from(data['vendors'] ?? []);
+        }
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  Future<bool> sendPost(String establishmentId, String path, Map<String, dynamic> body) async {
+    final establishment = await DatabaseHelper.instance.getEstablishment(establishmentId);
+    if (establishment == null || establishment.token == null) return false;
+    final urls = <String>[];
+    if (_activeUrl != null) urls.add(_activeUrl!);
+    if (establishment.url != null && !urls.contains(establishment.url)) urls.add(establishment.url!);
+    if (establishment.publicUrl != null && !urls.contains(establishment.publicUrl)) urls.add(establishment.publicUrl!);
+
+    for (final url in urls) {
+      try {
+        final isRemote = !url.startsWith('http://192.168.') && !url.startsWith('http://10.');
+        final response = await http.post(
+          Uri.parse('$url$path'),
+          headers: {
+            'Authorization': 'Bearer ${establishment.token}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        ).timeout(Duration(seconds: isRemote ? 15 : 10));
+        if (response.statusCode == 200) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  Future<bool> sendPut(String establishmentId, String path, Map<String, dynamic> body) async {
+    final establishment = await DatabaseHelper.instance.getEstablishment(establishmentId);
+    if (establishment == null || establishment.token == null) return false;
+    final urls = <String>[];
+    if (_activeUrl != null) urls.add(_activeUrl!);
+    if (establishment.url != null && !urls.contains(establishment.url)) urls.add(establishment.url!);
+    if (establishment.publicUrl != null && !urls.contains(establishment.publicUrl)) urls.add(establishment.publicUrl!);
+
+    for (final url in urls) {
+      try {
+        final isRemote = !url.startsWith('http://192.168.') && !url.startsWith('http://10.');
+        final response = await http.put(
+          Uri.parse('$url$path'),
+          headers: {
+            'Authorization': 'Bearer ${establishment.token}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        ).timeout(Duration(seconds: isRemote ? 15 : 10));
+        if (response.statusCode == 200) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  Future<bool> sendDelete(String establishmentId, String path) async {
+    final establishment = await DatabaseHelper.instance.getEstablishment(establishmentId);
+    if (establishment == null || establishment.token == null) return false;
+    final urls = <String>[];
+    if (_activeUrl != null) urls.add(_activeUrl!);
+    if (establishment.url != null && !urls.contains(establishment.url)) urls.add(establishment.url!);
+    if (establishment.publicUrl != null && !urls.contains(establishment.publicUrl)) urls.add(establishment.publicUrl!);
+
+    for (final url in urls) {
+      try {
+        final isRemote = !url.startsWith('http://192.168.') && !url.startsWith('http://10.');
+        final response = await http.delete(
+          Uri.parse('$url$path'),
+          headers: {'Authorization': 'Bearer ${establishment.token}'},
+        ).timeout(Duration(seconds: isRemote ? 15 : 10));
+        if (response.statusCode == 200) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+}
+
+class _UrlCandidate {
+  final String url;
+  final String label;
+  final ConnectionMethod method;
+  _UrlCandidate(this.url, this.label, this.method);
 }

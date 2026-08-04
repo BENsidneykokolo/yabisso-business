@@ -19,7 +19,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 2, onCreate: _createDB, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 3, onCreate: _createDB, onUpgrade: _onUpgrade);
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -31,6 +31,7 @@ class DatabaseHelper {
         address TEXT,
         phone TEXT,
         url TEXT,
+        publicUrl TEXT,
         token TEXT,
         port INTEGER DEFAULT 8081,
         publicKey TEXT,
@@ -68,6 +69,9 @@ class DatabaseHelper {
       try { await db.execute('ALTER TABLE establishments ADD COLUMN url TEXT'); } catch (_) {}
       try { await db.execute('ALTER TABLE establishments ADD COLUMN token TEXT'); } catch (_) {}
       try { await db.execute('ALTER TABLE establishments ADD COLUMN port INTEGER DEFAULT 8081'); } catch (_) {}
+    }
+    if (oldVersion < 3) {
+      try { await db.execute('ALTER TABLE establishments ADD COLUMN publicUrl TEXT'); } catch (_) {}
     }
   }
 
