@@ -4,6 +4,7 @@ import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
 import '../../services/sync_service.dart';
 import '../../widgets/app_logo.dart';
+import '../chat/chat_owner_screen.dart';
 
 class RemoteControlScreen extends StatefulWidget {
   final String establishmentId;
@@ -567,11 +568,21 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
                   },
                 ),
                 _buildActionTile(
-                  icon: Icons.message,
-                  title: 'Envoyer un message',
-                  subtitle: 'Message aux employes',
+                  icon: Icons.chat,
+                  title: 'Messages',
+                  subtitle: 'Chat avec vos vendeurs',
                   color: AppColors.primaryBlue,
-                  onTap: _showMessageDialog,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatOwnerScreen(
+                          shopId: widget.establishmentId,
+                          ownerId: widget.establishmentId,
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 16),
                 _buildSectionHeader('Systeme', Icons.settings),

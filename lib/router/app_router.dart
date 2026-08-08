@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../services/pin_service.dart';
+import '../screens/auth/pin_lock_screen.dart';
 import '../screens/welcome/welcome_screen.dart';
 import '../screens/scanner/scanner_screen.dart';
 import '../screens/business_list/business_list_screen.dart';
@@ -7,11 +9,31 @@ import '../screens/dashboard/business_detail_screen.dart';
 import '../screens/remote_control/remote_control_screen.dart';
 import '../screens/settings/owner_settings_screen.dart';
 import '../screens/pointage/pointage_history_screen.dart';
+import '../screens/chat/chat_owner_screen.dart';
 
 class AppRouter {
+  static Future<bool> _checkAuth(String location) async {
+    if (location == '/pin') return false;
+    final pinEnabled = await PinService.isPinEnabled();
+    if (!pinEnabled) return false;
+    final pinSet = await PinService.isPinSet();
+    return pinSet;
+  }
+
   static final router = GoRouter(
     initialLocation: '/',
+    redirect: (context, state) async {
+      final needsAuth = await _checkAuth(state.matchedLocation);
+      if (needsAuth && state.matchedLocation != '/pin') {
+        return '/pin';
+      }
+      return null;
+    },
     routes: [
+      GoRoute(
+        path: '/pin',
+        builder: (context, state) => const PinLockScreen(),
+      ),
       GoRoute(
         path: '/',
         builder: (context, state) => const WelcomeScreen(),
@@ -36,6 +58,13 @@ class AppRouter {
         builder: (context, state) {
           final id = state.pathParameters['id']!;
           return RemoteControlScreen(establishmentId: id);
+        },
+      ),
+      GoRoute(
+        path: '/business/:id/chat',
+        builder: (context, state) {
+          final id = state.pathParameters['id']!;
+          return ChatOwnerScreen(shopId: id, ownerId: id);
         },
       ),
       GoRoute(

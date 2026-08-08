@@ -29,14 +29,12 @@ class FirestoreSyncService {
       final inventory = data['inventory'] as Map<String, dynamic>? ?? {};
       final customers = data['customers'] as Map<String, dynamic>? ?? {};
       final vendors = data['vendors'] as Map<String, dynamic>? ?? {};
-      final expenses = data['expenses'] as Map<String, dynamic>? ?? {};
-      final pointages = data['pointages'] as Map<String, dynamic>? ?? {};
 
       final now = DateTime.now();
       final alerts = <AlertItem>[];
 
-      final lowStock = inventory['low_stock'] ?? 0;
-      final outOfStock = inventory['out_of_stock'] ?? 0;
+      final lowStock = (inventory['low_stock'] ?? 0).toInt();
+      final outOfStock = (inventory['out_of_stock'] ?? 0).toInt();
       if (lowStock > 0) {
         alerts.add(AlertItem(
           id: 'stock_${now.millisecondsSinceEpoch}',

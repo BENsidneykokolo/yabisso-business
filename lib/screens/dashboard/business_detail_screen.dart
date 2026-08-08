@@ -88,7 +88,12 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen> {
   Future<void> _refreshData() async {
     setState(() => _isRefreshing = true);
     if (_establishment != null) {
-      SyncService.instance.startSync(_establishment!);
+      if (_establishment!.token == 'firestore') {
+        FirestoreSyncService.instance.stopListening();
+        FirestoreSyncService.instance.startListening(_establishment!.id);
+      } else {
+        SyncService.instance.startSync(_establishment!);
+      }
     }
     await Future.delayed(const Duration(seconds: 1));
     setState(() => _isRefreshing = false);

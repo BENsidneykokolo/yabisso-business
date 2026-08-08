@@ -1,7 +1,7 @@
 name: yabiso_business
 description: "Yabiso Business Dashboard - Gerez vos etablissements a distance"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.8.0
@@ -17,9 +17,15 @@ dependencies:
   qr_flutter: ^4.1.0
   share_plus: ^10.0.0
   shared_preferences: ^2.2.0
+  flutter_secure_storage: ^9.2.4
   intl: ^0.19.0
   image: ^4.2.0
   http: ^1.2.0
+  bcrypt: ^1.1.3
+
+  # Firebase (sync distante via Firestore)
+  firebase_core: ^3.6.0
+  cloud_firestore: ^5.4.4
 
 dev_dependencies:
   flutter_test:
