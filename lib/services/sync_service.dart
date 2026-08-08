@@ -161,6 +161,12 @@ class SyncService {
         }
 
         final vendorsTotal = data['vendors'] as Map<String, dynamic>? ?? {};
+        final pointages = data['pointages'] as List<dynamic>?;
+
+        final presentCount = _countPresent(pointages, vendorsTotal);
+        final breakCount = _countOnBreak(pointages);
+        final totalVendors = vendorsTotal['total'] ?? 0;
+        final absentCount = totalVendors - presentCount - breakCount;
 
         final dashboardData = DashboardData(
           establishmentId: establishment.id,
@@ -181,9 +187,9 @@ class SyncService {
           drinksInPreparation: 0,
           lowStockProducts: lowStock,
           outOfStockProducts: outOfStock,
-          employeesPresent: vendorsTotal['active'] ?? vendorsTotal['total'] ?? 0,
-          employeesAbsent: 0,
-          employeesOnBreak: 0,
+          employeesPresent: presentCount,
+          employeesAbsent: absentCount > 0 ? absentCount : 0,
+          employeesOnBreak: breakCount,
           expensesToday: (kpi['expenses_today'] ?? 0).toDouble(),
           expensesMonth: (kpi['expenses_month'] ?? 0).toDouble(),
           netProfitToday: (kpi['net_profit_today'] ?? 0).toDouble(),
@@ -369,6 +375,58 @@ class SyncService {
       } catch (_) {}
     }
     return false;
+  }
+
+  static int _countPresent(List<dynamic>? pointages, Map<String, dynamic>? vendors) {
+    if (pointages == null || vendors == null) return 0;
+    final totalVendors = vendors['total'] ?? 0;
+    if (totalVendors == 0) return 0;
+
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    int count = 0;
+
+    for (final p in pointages) {
+      try {
+        final ts = DateTime.parse(p['timestamp'].toString());
+        if (ts.isAfter(todayStart)) {
+          final action = p['action'];
+          if (action == 'arrival' || action == 'break_end') {
+            count++;
+          }
+        }
+      } catch (_) {}
+    }
+    return count > totalVendors ? totalVendors : count;
+  }
+
+  static int _countOnBreak(List<dynamic>? pointages) {
+    if (pointages == null) return 0;
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final vendorIds = <String>{};
+    for (final p in pointages) {
+      try {
+        final ts = DateTime.parse(p['timestamp'].toString());
+        if (ts.isAfter(todayStart)) {
+          vendorIds.add(p['vendor_id'] ?? '');
+        }
+      } catch (_) {}
+    }
+
+    int count = 0;
+    for (final vid in vendorIds) {
+      final vendorActions = pointages.where((p) =>
+          p['vendor_id'] == vid).toList();
+      if (vendorActions.isNotEmpty) {
+        final last = vendorActions.last;
+        try {
+          final ts = DateTime.parse(last['timestamp'].toString());
+          if (ts.isAfter(todayStart) && last['action'] == 'break_start') count++;
+        } catch (_) {}
+      }
+    }
+    return count;
   }
 }
 

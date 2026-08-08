@@ -29,6 +29,8 @@ class FirestoreSyncService {
       final inventory = data['inventory'] as Map<String, dynamic>? ?? {};
       final customers = data['customers'] as Map<String, dynamic>? ?? {};
       final vendors = data['vendors'] as Map<String, dynamic>? ?? {};
+      final pointages = data['pointages'] as Map<String, dynamic>? ?? {};
+      final pointagesList = pointages['list'] as List<dynamic>? ?? [];
 
       final now = DateTime.now();
       final alerts = <AlertItem>[];
@@ -61,7 +63,9 @@ class FirestoreSyncService {
         totalClients: customers['total'] ?? 0,
         lowStockProducts: lowStock,
         outOfStockProducts: outOfStock,
-        employeesPresent: vendors['active'] ?? vendors['total'] ?? 0,
+        employeesPresent: _countPresent(pointagesList, vendors),
+        employeesAbsent: _countAbsent(pointagesList, vendors),
+        employeesOnBreak: _countOnBreak(pointagesList),
         expensesToday: (kpi['expenses_today'] ?? 0).toDouble(),
         expensesMonth: (kpi['expenses_month'] ?? 0).toDouble(),
         netProfitToday: (kpi['net_profit_today'] ?? 0).toDouble(),
@@ -89,6 +93,64 @@ class FirestoreSyncService {
     _subscription?.cancel();
     _subscription = null;
     _isListening = false;
+  }
+
+  static int _countPresent(List<dynamic>? pointages, Map<String, dynamic>? vendors) {
+    if (pointages == null || vendors == null) return 0;
+    final vendorList = (vendors['list'] as List<dynamic>?) ?? [];
+    final today = DateTime.now();
+    final todayStart = DateTime(today.year, today.month, today.day);
+
+    int count = 0;
+    for (final v in vendorList) {
+      final vendorId = v['id'];
+      if (vendorId == null) continue;
+      final vendorPointages = pointages
+          .where((p) => p['vendor_id'] == vendorId && _parseTimestamp(p['timestamp']).isAfter(todayStart))
+          .toList();
+      if (vendorPointages.isNotEmpty) {
+        final lastAction = vendorPointages.last['action'];
+        if (lastAction == 'arrival' || lastAction == 'break_end') count++;
+      }
+    }
+    return count;
+  }
+
+  static int _countAbsent(List<dynamic>? pointages, Map<String, dynamic>? vendors) {
+    if (vendors == null) return 0;
+    final vendorList = (vendors['list'] as List<dynamic>?) ?? [];
+    final presentCount = _countPresent(pointages, vendors);
+    final breakCount = _countOnBreak(pointages);
+    return vendorList.length - presentCount - breakCount;
+  }
+
+  static int _countOnBreak(List<dynamic>? pointages) {
+    if (pointages == null) return 0;
+    final today = DateTime.now();
+    final todayStart = DateTime(today.year, today.month, today.day);
+    final todayPointages = pointages.where((p) =>
+        _parseTimestamp(p['timestamp']).isAfter(todayStart)).toList();
+
+    final vendorIds = <String>{};
+    for (final p in todayPointages) {
+      vendorIds.add(p['vendor_id'] ?? '');
+    }
+
+    int count = 0;
+    for (final vid in vendorIds) {
+      final vendorActions = todayPointages.where((p) => p['vendor_id'] == vid).toList();
+      if (vendorActions.isNotEmpty && vendorActions.last['action'] == 'break_start') count++;
+    }
+    return count;
+  }
+
+  static DateTime _parseTimestamp(dynamic ts) {
+    if (ts == null) return DateTime(2000);
+    try {
+      return DateTime.parse(ts.toString());
+    } catch (_) {
+      return DateTime(2000);
+    }
   }
 
   void dispose() {
