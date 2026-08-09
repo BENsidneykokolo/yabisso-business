@@ -65,17 +65,25 @@ class _ScannerScreenState extends State<ScannerScreen> {
       // Test connection: try local first, then public
       String? workingUrl;
       
-      // Test local
-      if (await _testConnection(url, token)) {
+      // Test local (fast timeout)
+      if (await _testConnection(url, token, isRemote: false)) {
         workingUrl = url;
       }
-      // Test public
-      else if (publicUrl != null && await _testConnection(publicUrl, token)) {
+      // Test public (longer timeout for internet)
+      else if (publicUrl != null && await _testConnection(publicUrl, token, isRemote: true)) {
         workingUrl = publicUrl;
       }
-      // Try manual URL if user has one saved
+      // Retry local one more time (network may have been slow)
+      else if (await _testConnection(url, token, isRemote: false)) {
+        workingUrl = url;
+      }
+      // Retry public one more time
+      else if (publicUrl != null && await _testConnection(publicUrl, token, isRemote: true)) {
+        workingUrl = publicUrl;
+      }
       else {
-        workingUrl = url; // Default to local, will be tested later
+        // Save both URLs — sync service will keep trying
+        workingUrl = publicUrl ?? url;
       }
 
       final establishment = Establishment(
@@ -118,12 +126,15 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
-  Future<bool> _testConnection(String url, String token) async {
+  Future<bool> _testConnection(String url, String token, {bool isRemote = false}) async {
+    final timeout = isRemote
+        ? const Duration(seconds: 12)
+        : const Duration(seconds: 5);
     try {
       final response = await http.get(
         Uri.parse('$url/api/owner/ping'),
         headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 5));
+      ).timeout(timeout);
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -330,7 +341,8 @@ class _ScannerScreenState extends State<ScannerScreen> {
                         return;
                       }
                       setDialogState(() => _isTesting = true);
-                      final ok = await _testConnection(url, token);
+                      final isRemote = !url.contains('192.168.') && !url.contains('10.0.') && !url.contains('172.');
+                      final ok = await _testConnection(url, token, isRemote: isRemote);
                       setDialogState(() => _isTesting = false);
                       if (mounted) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
