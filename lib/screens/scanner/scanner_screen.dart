@@ -341,7 +341,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
                         return;
                       }
                       setDialogState(() => _isTesting = true);
-                      final isRemote = !url.contains('192.168.') && !url.contains('10.0.') && !url.contains('172.');
+                      final isRemote = !url.contains('192.168.')
+                          && !url.contains('10.')
+                          && !url.contains('172.16.') && !url.contains('172.17.')
+                          && !url.contains('172.18.') && !url.contains('172.19.')
+                          && !url.contains('172.2') && !url.contains('172.30.')
+                          && !url.contains('172.31.')
+                          && !url.contains('localhost') && !url.contains('127.0.0.1');
                       final ok = await _testConnection(url, token, isRemote: isRemote);
                       setDialogState(() => _isTesting = false);
                       if (mounted) {
