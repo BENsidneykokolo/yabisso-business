@@ -47,8 +47,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
     try {
       final data = jsonDecode(rawData) as Map<String, dynamic>;
 
-      final isYabissoQR = data['type'] == 'yabisso establishment' ||
-          data['url'] != null;
+      final isYabissoQR = data['type'] == 'yabisso establishment';
 
       if (!isYabissoQR) {
         throw Exception('QR Code non reconnu');
@@ -89,7 +88,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       final establishment = Establishment(
         id: data['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
         name: data['name'] ?? data['id'] ?? 'Etablissement',
-        type: data['type'] ?? 'restaurant',
+        type: data['business_type'] ?? 'restaurant',
         address: data['address'],
         phone: data['phone'],
         url: url,
@@ -135,7 +134,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
         Uri.parse('$url/api/owner/ping'),
         headers: {'Authorization': 'Bearer $token'},
       ).timeout(timeout);
-      return response.statusCode == 200;
+      if (response.statusCode != 200) return false;
+      
+      // Check auth_valid if present in response
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final authValid = body['auth_valid'] as bool?;
+      // If auth_valid is present, require it to be true
+      return authValid ?? true;
     } catch (_) {
       return false;
     }

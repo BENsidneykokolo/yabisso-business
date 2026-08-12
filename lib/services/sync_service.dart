@@ -43,11 +43,21 @@ class SyncService {
 
   int _parseFrequency(String key) {
     switch (key) {
-      case '1m': return 60;
-      case '5m': return 300;
-      case '15m': return 900;
-      case '30m': return 1800;
-      case '1h': return 3600;
+      case '1m':
+      case '1 min':
+        return 60;
+      case '5m':
+      case '5 min':
+        return 300;
+      case '15m':
+      case '15 min':
+        return 900;
+      case '30m':
+      case '30 min':
+        return 1800;
+      case '1h':
+      case '1 h':
+        return 3600;
       default: return 15;
     }
   }
@@ -131,8 +141,8 @@ class SyncService {
         final now = DateTime.now();
 
         final alerts = <AlertItem>[];
-        final lowStock = inventory['low_stock'] ?? 0;
-        final outOfStock = inventory['out_of_stock'] ?? 0;
+        final lowStock = (inventory['low_stock'] ?? 0) is int ? inventory['low_stock'] as int : int.tryParse('${inventory['low_stock']}') ?? 0;
+        final outOfStock = (inventory['out_of_stock'] ?? 0) is int ? inventory['out_of_stock'] as int : int.tryParse('${inventory['out_of_stock']}') ?? 0;
         if (lowStock > 0) {
           alerts.add(AlertItem(
             id: 'stock_${now.millisecondsSinceEpoch}',
@@ -165,7 +175,7 @@ class SyncService {
 
         final presentCount = _countPresent(pointages, vendorsTotal);
         final breakCount = _countOnBreak(pointages);
-        final totalVendors = vendorsTotal['total'] ?? 0;
+        final totalVendors = (vendorsTotal['total'] ?? 0) is int ? vendorsTotal['total'] as int : int.tryParse('${vendorsTotal['total']}') ?? 0;
         final absentCount = totalVendors - presentCount - breakCount;
 
         final dashboardData = DashboardData(
@@ -254,14 +264,6 @@ class SyncService {
   }
 
   // === CRUD HELPERS ===
-  String? _getEstablishmentUrl(Establishment est) {
-    // Try active, local, then public
-    if (_activeUrl != null) return _activeUrl;
-    if (est.url != null) return est.url;
-    if (est.publicUrl != null) return est.publicUrl;
-    return null;
-  }
-
   Future<List<Map<String, dynamic>>> fetchProducts(Establishment establishment) async {
     if (establishment.token == null) return [];
     final urls = <String>[];
@@ -384,18 +386,25 @@ class SyncService {
 
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
-    int count = 0;
-
+    
+    // Group pointages by vendor
+    final vendorLastAction = <String, String>{};
     for (final p in pointages) {
       try {
         final ts = DateTime.parse(p['timestamp'].toString());
         if (ts.isAfter(todayStart)) {
-          final action = p['action'];
-          if (action == 'arrival' || action == 'break_end') {
-            count++;
-          }
+          final vid = p['vendor_id'] ?? '';
+          final action = p['action'] ?? '';
+          // Keep only the last action per vendor (assuming list is roughly ordered)
+          vendorLastAction[vid] = action;
         }
       } catch (_) {}
+    }
+    
+    // Count vendors whose last action is arrival or break_end
+    int count = 0;
+    for (final action in vendorLastAction.values) {
+      if (action == 'arrival' || action == 'break_end') count++;
     }
     return count > totalVendors ? totalVendors : count;
   }
@@ -404,27 +413,28 @@ class SyncService {
     if (pointages == null) return 0;
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
-    final vendorIds = <String>{};
+    
+    // Group today's pointages by vendor, keep last action
+    final vendorLastAction = <String, String>{};
+    final vendorLastTimestamp = <String, DateTime>{};
     for (final p in pointages) {
       try {
         final ts = DateTime.parse(p['timestamp'].toString());
         if (ts.isAfter(todayStart)) {
-          vendorIds.add(p['vendor_id'] ?? '');
+          final vid = p['vendor_id'] ?? '';
+          final action = p['action'] ?? '';
+          final prevTs = vendorLastTimestamp[vid];
+          if (prevTs == null || ts.isAfter(prevTs)) {
+            vendorLastAction[vid] = action;
+            vendorLastTimestamp[vid] = ts;
+          }
         }
       } catch (_) {}
     }
-
+    
     int count = 0;
-    for (final vid in vendorIds) {
-      final vendorActions = pointages.where((p) =>
-          p['vendor_id'] == vid).toList();
-      if (vendorActions.isNotEmpty) {
-        final last = vendorActions.last;
-        try {
-          final ts = DateTime.parse(last['timestamp'].toString());
-          if (ts.isAfter(todayStart) && last['action'] == 'break_start') count++;
-        } catch (_) {}
-      }
+    for (final action in vendorLastAction.values) {
+      if (action == 'break_start') count++;
     }
     return count;
   }

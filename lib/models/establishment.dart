@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class Establishment {
   final String id;
   final String name;
@@ -67,25 +69,18 @@ class Establishment {
       publicKey: map['publicKey'],
       privateKey: map['privateKey'],
       certificate: map['certificate'],
-      connectedAt: DateTime.parse(map['connectedAt'] ?? DateTime.now().toIso8601String()),
+      connectedAt: DateTime.tryParse(map['connectedAt']?.toString() ?? '') ?? DateTime.now(),
       isActive: (map['isActive'] ?? 1) == 1,
       lastSyncData: map['lastSyncData'] != null ? _stringToMap(map['lastSyncData']) : null,
     );
   }
 
   static String _mapToString(Map<String, dynamic> map) {
-    return map.entries.map((e) => '${e.key}=${e.value}').join('|');
+    return jsonEncode(map);
   }
 
   static Map<String, dynamic> _stringToMap(String str) {
-    final map = <String, dynamic>{};
-    for (final entry in str.split('|')) {
-      final parts = entry.split('=');
-      if (parts.length == 2) {
-        map[parts[0]] = parts[1];
-      }
-    }
-    return map;
+    return Map<String, dynamic>.from(jsonDecode(str));
   }
 
   Establishment copyWith({

@@ -18,7 +18,7 @@ class ChatMessage {
   });
 
   factory ChatMessage.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+    final data = doc.data() as Map<String, dynamic>? ?? {};
     return ChatMessage(
       id: doc.id,
       senderId: data['sender_id'] ?? '',
@@ -54,7 +54,7 @@ class ChatRoom {
   });
 
   factory ChatRoom.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+    final data = doc.data() as Map<String, dynamic>? ?? {};
     return ChatRoom(
       id: doc.id,
       shopId: data['shop_id'] ?? '',

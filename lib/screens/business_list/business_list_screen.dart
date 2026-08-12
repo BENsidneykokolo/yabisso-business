@@ -156,7 +156,7 @@ class _BusinessListScreenState extends State<BusinessListScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      est.type[0].toUpperCase() + est.type.substring(1),
+                      est.type.isNotEmpty ? est.type[0].toUpperCase() + est.type.substring(1) : '',
                       style: TextStyle(color: Colors.grey[600], fontSize: 13),
                     ),
                     if (est.address != null) ...[

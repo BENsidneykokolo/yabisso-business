@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class DashboardData {
   final String establishmentId;
   final double revenueToday;
@@ -87,7 +89,7 @@ class DashboardData {
       employeesPresent: map['employeesPresent'] ?? 0,
       employeesAbsent: map['employeesAbsent'] ?? 0,
       employeesOnBreak: map['employeesOnBreak'] ?? 0,
-      lastUpdated: DateTime.parse(map['lastUpdated'] ?? DateTime.now().toIso8601String()),
+      lastUpdated: DateTime.tryParse(map['lastUpdated']?.toString() ?? '') ?? DateTime.now(),
       alerts: (map['alerts'] as List?)?.map((a) => AlertItem.fromMap(a)).toList() ?? [],
       expensesToday: (map['expensesToday'] ?? 0).toDouble(),
       expensesMonth: (map['expensesMonth'] ?? 0).toDouble(),
@@ -129,9 +131,10 @@ class DashboardData {
   }
 
   double get occupancyRate => tablesTotal > 0 ? tablesOccupied / tablesTotal : 0;
-  double get employeePresenceRate => (employeesPresent + employeesAbsent) > 0
-      ? employeesPresent / (employeesPresent + employeesAbsent)
-      : 0;
+  double get employeePresenceRate {
+    final total = employeesPresent + employeesAbsent + employeesOnBreak;
+    return total > 0 ? (employeesPresent + employeesOnBreak) / total : 0;
+  }
 }
 
 class AlertItem {
@@ -154,7 +157,7 @@ class AlertItem {
       id: map['id'] ?? '',
       type: map['type'] ?? 'info',
       message: map['message'] ?? '',
-      timestamp: DateTime.parse(map['timestamp'] ?? DateTime.now().toIso8601String()),
+      timestamp: DateTime.tryParse(map['timestamp']?.toString() ?? '') ?? DateTime.now(),
       isRead: (map['isRead'] ?? 0) == 1,
     );
   }
@@ -194,7 +197,13 @@ class RemoteCommand {
       id: map['id'] ?? '',
       establishmentId: map['establishmentId'] ?? '',
       command: map['command'] ?? '',
-      payload: map['payload'] != null ? Map<String, dynamic>.from(map['payload']) : null,
+      payload: map['payload'] != null ? () {
+        try {
+          return Map<String, dynamic>.from(jsonDecode(map['payload'] as String));
+        } catch (_) {
+          return null;
+        }
+      }() : null,
       sentAt: DateTime.parse(map['sentAt'] ?? DateTime.now().toIso8601String()),
       status: map['status'] ?? 'pending',
       error: map['error'],
@@ -206,7 +215,7 @@ class RemoteCommand {
       'id': id,
       'establishmentId': establishmentId,
       'command': command,
-      'payload': payload,
+      'payload': payload != null ? jsonEncode(payload) : null,
       'sentAt': sentAt.toIso8601String(),
       'status': status,
       'error': error,

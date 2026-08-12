@@ -1,6 +1,6 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 
-/// Firebase configuration for Proprio (com.yabisso.proprio)
+/// Firebase configuration for Proprio (com.yabiso.yabiso_business)
 /// Project: yabisso-business
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform => const FirebaseOptions(
