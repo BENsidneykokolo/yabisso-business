@@ -57,6 +57,7 @@ class SyncService {
         return 1800;
       case '1h':
       case '1 h':
+      case '1 heure':
         return 3600;
       default: return 15;
     }

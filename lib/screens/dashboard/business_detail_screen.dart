@@ -93,7 +93,8 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
         }
       });
     } else if (_establishment!.token == 'gdrive') {
-      GoogleDriveSyncService.instance.setStoreId(_establishment!.id);
+      final storeId = _establishment!.storeId ?? _establishment!.id;
+      GoogleDriveSyncService.instance.setStoreId(storeId);
       GoogleDriveSyncService.instance.startPeriodicSync(intervalSeconds: 2);
       _subscription = GoogleDriveSyncService.instance.dashboardStream.listen((data) {
         if (mounted) {

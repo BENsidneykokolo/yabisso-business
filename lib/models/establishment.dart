@@ -16,6 +16,7 @@ class Establishment {
   final DateTime connectedAt;
   final bool isActive;
   final Map<String, dynamic>? lastSyncData;
+  final String? storeId;
 
   Establishment({
     required this.id,
@@ -33,6 +34,7 @@ class Establishment {
     required this.connectedAt,
     this.isActive = true,
     this.lastSyncData,
+    this.storeId,
   });
 
   Map<String, dynamic> toMap() {

@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'core/theme/app_theme.dart';
 import 'router/app_router.dart';
 import 'firebase_options.dart';
+import 'services/google_drive_sync_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +15,13 @@ void main() async {
     );
   } catch (e) {
     // Firebase init failed — remote sync disabled
+  }
+
+  // Init Google Drive sync — restores session if user was connected
+  try {
+    await GoogleDriveSyncService.instance.init();
+  } catch (e) {
+    // Google Drive init failed — will need manual sign-in
   }
 
   runApp(const YabisoBusinessApp());

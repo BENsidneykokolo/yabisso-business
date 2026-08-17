@@ -75,19 +75,7 @@ class _ChatOwnerScreenState extends State<ChatOwnerScreen> {
     final hasUnread = room.ownerUnread > 0;
     return GestureDetector(
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => _OwnerChatRoomWidget(
-              chatService: _chatService,
-              room: room,
-              currentUserId: widget.ownerId,
-              currentUserName: 'Propriétaire',
-              ownerId: widget.ownerId,
-              isOwner: true,
-            ),
-          ),
-        );
+        _openChatRoom(room);
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -153,6 +141,25 @@ class _ChatOwnerScreenState extends State<ChatOwnerScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openChatRoom(ChatRoom room) async {
+    final prefs = await SharedPreferences.getInstance();
+    final ownerName = prefs.getString('owner_name') ?? 'Propriétaire';
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _OwnerChatRoomWidget(
+          chatService: _chatService,
+          room: room,
+          currentUserId: widget.ownerId,
+          currentUserName: ownerName,
+          ownerId: widget.ownerId,
+          isOwner: true,
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import '../models/dashboard_data.dart';
 
 class FirestoreSyncService {
@@ -75,7 +76,7 @@ class FirestoreSyncService {
       );
 
       _dashboardController.add(dashboardData);
-    }, onError: (_) {});
+    }, onError: (e) { debugPrint('Firestore stream error: $e'); });
   }
 
   Future<Map<String, dynamic>?> getFullData(String shopId) async {
@@ -109,7 +110,8 @@ class FirestoreSyncService {
           .where((p) => p['vendor_id'] == vendorId && _parseTimestamp(p['timestamp']).isAfter(todayStart))
           .toList();
       if (vendorPointages.isNotEmpty) {
-        final lastAction = vendorPointages.last['action'];
+        vendorPointages.sort((a, b) => _parseTimestamp(b['timestamp']).compareTo(_parseTimestamp(a['timestamp'])));
+        final lastAction = vendorPointages.first['action'];
         if (lastAction == 'arrival' || lastAction == 'break_end') count++;
       }
     }
@@ -139,7 +141,10 @@ class FirestoreSyncService {
     int count = 0;
     for (final vid in vendorIds) {
       final vendorActions = todayPointages.where((p) => p['vendor_id'] == vid).toList();
-      if (vendorActions.isNotEmpty && vendorActions.last['action'] == 'break_start') count++;
+      if (vendorActions.isNotEmpty) {
+        vendorActions.sort((a, b) => _parseTimestamp(b['timestamp']).compareTo(_parseTimestamp(a['timestamp'])));
+        if (vendorActions.first['action'] == 'break_start') count++;
+      }
     }
     return count;
   }

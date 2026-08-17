@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/pin_service.dart';
+import '../../services/google_drive_sync_service.dart';
 
 class OwnerSettingsScreen extends StatefulWidget {
   const OwnerSettingsScreen({super.key});
@@ -15,6 +16,16 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
   String _ownerName = 'Proprietaire';
   String _syncFrequency = '5 min';
   bool _pinEnabled = false;
+
+  // Google Drive diagnostic state
+  String _gdStoreId = '';
+  String _gdLastSync = '';
+  bool _gdConnected = false;
+  bool _gdHasSub = false;
+  bool _gdSubValid = false;
+  bool _gdSubUnlimited = false;
+  String _gdSubPlan = '';
+  bool _gdSyncing = false;
 
   @override
   void initState() {
@@ -30,7 +41,29 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
         _ownerName = prefs.getString('owner_name') ?? 'Proprietaire';
         _syncFrequency = prefs.getString('sync_frequency') ?? '5 min';
         _pinEnabled = pinEnabled;
+        _gdStoreId = prefs.getString('gdrive_store_id') ?? '';
+        _gdLastSync = prefs.getString('gdrive_last_sync') ?? '';
+        _gdConnected = prefs.getBool('gdrive_connected') ?? false;
+        _gdHasSub = prefs.getBool('gdrive_has_subscription') ?? false;
+        _gdSubValid = prefs.getBool('gdrive_subscription_is_valid') ?? false;
+        _gdSubUnlimited = prefs.getBool('gdrive_subscription_is_unlimited') ?? false;
+        _gdSubPlan = prefs.getString('gdrive_subscription_plan') ?? '';
       });
+    }
+  }
+
+  Future<void> _forceSyncNow() async {
+    setState(() => _gdSyncing = true);
+    await GoogleDriveSyncService.instance.syncNow();
+    await _loadSettings();
+    setState(() => _gdSyncing = false);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Synchronisation effectuee !'),
+          backgroundColor: AppColors.primaryGreen,
+        ),
+      );
     }
   }
 
@@ -341,17 +374,50 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
             ),
           const Divider(),
           _buildSectionHeader('Sauvegarde'),
+          const ListTile(
+            leading: Icon(Icons.cloud_upload, color: AppColors.primaryGreen),
+            title: Text('Google Drive'),
+            subtitle: Text('Sauvegarde automatique'),
+          ),
+          const ListTile(
+            leading: Icon(Icons.usb, color: AppColors.primaryBlue),
+            title: Text('Cle USB'),
+            subtitle: Text('Exporter vers cle USB'),
+          ),
+          const Divider(),
+          _buildSectionHeader('Diagnostic Google Drive'),
           ListTile(
-            leading: const Icon(Icons.cloud_upload, color: AppColors.primaryGreen),
-            title: const Text('Google Drive'),
-            subtitle: const Text('Sauvegarde automatique'),
-            trailing: const Icon(Icons.chevron_right),
+            leading: const Icon(Icons.store, color: AppColors.primaryBlue),
+            title: const Text('Boutique (Store ID)'),
+            subtitle: Text(_gdStoreId.isEmpty ? 'Non configure' : _gdStoreId),
           ),
           ListTile(
-            leading: const Icon(Icons.usb, color: AppColors.primaryBlue),
-            title: const Text('Cle USB'),
-            subtitle: const Text('Exporter vers cle USB'),
-            trailing: const Icon(Icons.chevron_right),
+            leading: Icon(_gdConnected ? Icons.wifi : Icons.wifi_off, color: _gdConnected ? AppColors.primaryGreen : AppColors.primaryRed),
+            title: const Text('Connexion Google Drive'),
+            subtitle: Text(_gdConnected ? 'Connecte' : 'Deconnecte'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sync, color: AppColors.primaryGreen),
+            title: const Text('Derniere synchronisation'),
+            subtitle: Text(_gdLastSync.isEmpty ? 'Jamais' : _gdLastSync),
+            trailing: _gdSyncing
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : ElevatedButton.icon(
+                    onPressed: _forceSyncNow,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Sync'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryGreen,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+          ),
+          ListTile(
+            leading: Icon(_gdHasSub ? Icons.check_circle : Icons.cancel, color: _gdHasSub ? AppColors.primaryGreen : AppColors.primaryRed),
+            title: const Text('Abonnement'),
+            subtitle: Text(_gdHasSub
+                ? 'Actif (${_gdSubPlan.isEmpty ? "inconnu" : _gdSubPlan}) - Valide: $_gdSubValid - Illimite: $_gdSubUnlimited'
+                : 'Inactif'),
           ),
           const Divider(),
           _buildSectionHeader('A propos'),

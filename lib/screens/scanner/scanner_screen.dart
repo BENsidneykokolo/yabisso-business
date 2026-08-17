@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../../core/theme/app_theme.dart';
 import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
+import '../../services/google_drive_sync_service.dart';
 
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key});
@@ -98,6 +99,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
         publicKey: data['publicKey'],
         certificate: data['certificate'],
         connectedAt: DateTime.now(),
+        storeId: data['store_id'],
       );
 
       await DatabaseHelper.instance.insertEstablishment(establishment);
@@ -233,6 +235,157 @@ class _ScannerScreenState extends State<ScannerScreen> {
             child: const Text('Connecter'),
           ),
         ],
+      ),
+    );
+  }
+
+  void _connectGoogleDrive() {
+    final storeIdController = TextEditingController();
+    final nameController = TextEditingController();
+    bool _isSigningIn = false;
+    bool _isSignedIn = GoogleDriveSyncService.instance.isSignedIn;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.folder, color: Color(0xFF4285F4), size: 24),
+              SizedBox(width: 8),
+              Text('Google Drive'),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Synchronisez vos données via Google Drive.\nLa Kassa pousse les données, Proprio les lit automatiquement.',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                if (!_isSignedIn) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _isSigningIn ? null : () async {
+                        setDialogState(() => _isSigningIn = true);
+                        final success = await GoogleDriveSyncService.instance.signInWithGoogle();
+                        setDialogState(() {
+                          _isSigningIn = false;
+                          _isSignedIn = success;
+                        });
+                        if (!success && mounted) {
+                          final error = GoogleDriveSyncService.instance.lastSignInError;
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(error ?? 'Erreur de connexion Google'),
+                              backgroundColor: AppColors.primaryRed,
+                            ),
+                          );
+                        }
+                      },
+                      icon: _isSigningIn
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.account_circle),
+                      label: Text(_isSigningIn ? 'Connexion...' : 'Se connecter avec Google'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF4285F4),
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.green.shade200),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.check_circle, color: Colors.green, size: 20),
+                        SizedBox(width: 8),
+                        Text('Connecté à Google Drive', style: TextStyle(color: Colors.green, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                TextField(
+                  controller: storeIdController,
+                  decoration: const InputDecoration(
+                    labelText: 'ID Boutique (Kassa)',
+                    hintText: 'ex: STORE_1234567890',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.store),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de la boutique',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.business),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Entrez l\'ID Boutique affiché dans les paramètres de la Kassa.',
+                  style: TextStyle(color: Colors.grey, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton(
+              onPressed: !_isSignedIn ? null : () async {
+                final storeId = storeIdController.text.trim();
+                final name = nameController.text.trim();
+                if (storeId.isEmpty || name.isEmpty) return;
+
+                GoogleDriveSyncService.instance.setStoreId(storeId);
+
+                final establishment = Establishment(
+                  id: storeId,
+                  name: name,
+                  type: 'boutique',
+                  url: null,
+                  publicUrl: null,
+                  token: 'gdrive',
+                  port: 0,
+                  connectedAt: DateTime.now(),
+                );
+
+                await DatabaseHelper.instance.insertEstablishment(establishment);
+
+                if (mounted) {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('$name connecté via Google Drive !'),
+                      backgroundColor: const Color(0xFF4285F4),
+                    ),
+                  );
+                  context.go('/businesses');
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF4285F4),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Connecter'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -474,8 +627,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                   const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
                     children: [
                       TextButton.icon(
                         onPressed: _addManually,
@@ -485,7 +640,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
                           style: TextStyle(color: AppColors.primaryGreen, fontSize: 14),
                         ),
                       ),
-                      const SizedBox(width: 16),
+                      TextButton.icon(
+                        onPressed: _connectGoogleDrive,
+                        icon: const Icon(Icons.folder, color: Color(0xFF4285F4)),
+                        label: const Text(
+                          'Google Drive',
+                          style: TextStyle(color: Color(0xFF4285F4), fontSize: 14),
+                        ),
+                      ),
                       TextButton.icon(
                         onPressed: _connectFirestore,
                         icon: const Icon(Icons.cloud, color: Color(0xFFFBBC05)),

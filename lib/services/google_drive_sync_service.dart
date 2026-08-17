@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -189,6 +189,13 @@ class GoogleDriveSyncService {
   Future<void> syncNow() async {
     if (_isSyncing || _authClient == null) return;
 
+    // Guard: storeId must be set before syncing
+    if (_storeId == null || _storeId!.isEmpty) {
+      _connectionStatusController.add('Boutique non configuree. Scannez le QR code Kassa.');
+      debugPrint('Google Drive sync skipped: no storeId configured');
+      return;
+    }
+
     final hasNet = await _hasConnectivity();
     if (!hasNet) {
       _connectionStatusController.add('Pas de connexion Internet');
@@ -238,16 +245,26 @@ class GoogleDriveSyncService {
     if (_authClient == null) return {};
 
     final driveApi = drive.DriveApi(_authClient!);
-    final query = "name = '$_driveFolderName' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
-    final result = await driveApi.files.list(q: query);
+    final mainQuery = "name = '$_driveFolderName' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    final mainResult = await driveApi.files.list(q: mainQuery);
 
-    if (result.files == null || result.files!.isEmpty) return {};
+    if (mainResult.files == null || mainResult.files!.isEmpty) return {};
 
-    final folderId = result.files!.first.id!;
-    final storePrefix = _storeId ?? '';
+    final mainFolderId = mainResult.files!.first.id!;
+    final storeFolderName = _storeId == null || _storeId!.isEmpty ? '' : 'STORE_$_storeId';
+
+    String folderId;
+    if (storeFolderName.isNotEmpty) {
+      final storeQuery = "name = '$storeFolderName' and '$mainFolderId' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+      final storeResult = await driveApi.files.list(q: storeQuery);
+      if (storeResult.files == null || storeResult.files!.isEmpty) return {};
+      folderId = storeResult.files!.first.id!;
+    } else {
+      folderId = mainFolderId;
+    }
 
     final files = await driveApi.files.list(
-      q: "'$folderId' in parents and trashed = false and name contains '${storePrefix}_'",
+      q: "'$folderId' in parents and trashed = false and name contains '_latest.json'",
       $fields: 'files(id,name)',
     );
 
@@ -257,12 +274,14 @@ class GoogleDriveSyncService {
     final latestFiles = <String, drive.File>{};
 
     for (final file in files.files!) {
-      if (!file.name!.contains('_latest.json')) continue;
+      final fileName = file.name!;
+      if (!fileName.endsWith('_latest.json')) continue;
 
-      final nameParts = file.name!.replaceAll('.json', '').split('_');
-      if (nameParts.length < 3) continue;
-
-      final dataType = nameParts[1];
+      final baseName = fileName.substring(0, fileName.length - 11);
+      final lastUnderscore = baseName.lastIndexOf('_');
+      if (lastUnderscore <= 0 || lastUnderscore == baseName.length - 1) continue;
+      final dataType = baseName.substring(lastUnderscore + 1);
+      if (dataType.isEmpty) continue;
       latestFiles[dataType] = file;
     }
 

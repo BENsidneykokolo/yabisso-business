@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/pin_service.dart';
@@ -12,6 +12,7 @@ import '../screens/settings/owner_settings_screen.dart';
 import '../screens/pointage/pointage_history_screen.dart';
 import '../screens/chat/chat_owner_screen.dart';
 import '../screens/subscription/subscription_required_screen.dart';
+import '../screens/settings/upgrade_required_screen.dart';
 import '../services/version_guard_service.dart';
 
 class AppRouter {
@@ -26,6 +27,15 @@ class AppRouter {
   static Future<bool> _checkSubscription(String location) async {
     if (!location.startsWith('/business/')) return false;
     final prefs = await SharedPreferences.getInstance();
+
+    // Ne pas bloquer si aucune boutique Drive n'est encore configuree
+    final storeId = prefs.getString('gdrive_store_id') ?? '';
+    if (storeId.isEmpty) return false;
+
+    // Ne pas bloquer si la sync n'a jamais eu lieu (premier lancement)
+    final lastSync = prefs.getString('gdrive_last_sync') ?? '';
+    if (lastSync.isEmpty) return false;
+
     final hasSub = prefs.getBool('gdrive_has_subscription') ?? false;
     final isValid = prefs.getBool('gdrive_subscription_is_valid') ?? false;
     final isUnlimited = prefs.getBool('gdrive_subscription_is_unlimited') ?? false;

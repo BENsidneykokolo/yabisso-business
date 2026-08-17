@@ -102,6 +102,8 @@ class DatabaseHelper {
 
   Future<int> deleteEstablishment(String id) async {
     final db = await database;
+    await db.delete('dashboard_cache', where: 'establishmentId = ?', whereArgs: [id]);
+    await db.delete('remote_commands', where: 'establishmentId = ?', whereArgs: [id]);
     return await db.delete('establishments', where: 'id = ?', whereArgs: [id]);
   }
 

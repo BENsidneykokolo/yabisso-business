@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
 import '../../services/sync_service.dart';
+import '../../services/google_drive_sync_service.dart';
 import '../../widgets/app_logo.dart';
-import '../chat/chat_owner_screen.dart';
 
 class RemoteControlScreen extends StatefulWidget {
   final String establishmentId;
@@ -38,15 +39,30 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
 
   Future<void> _loadLists() async {
     if (_establishment == null) return;
-    final products = await SyncService.instance.fetchProducts(_establishment!);
-    final vendors = await SyncService.instance.fetchVendors(_establishment!);
-    if (mounted) setState(() {
-      _products = products;
-      _vendors = vendors;
-    });
+    if (_establishment!.token == 'gdrive') {
+      final products = await GoogleDriveSyncService.instance.fetchProducts();
+      final vendors = await GoogleDriveSyncService.instance.fetchVendors();
+      if (mounted) setState(() { _products = products; _vendors = vendors; });
+    } else {
+      final products = await SyncService.instance.fetchProducts(_establishment!);
+      final vendors = await SyncService.instance.fetchVendors(_establishment!);
+      if (mounted) setState(() { _products = products; _vendors = vendors; });
+    }
   }
 
   Future<void> _sendCommand(String command, Map<String, dynamic>? payload, String description) async {
+    if (_establishment?.token == 'gdrive') {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Action requise depuis la Kassa. Les commandes a distance ne sont pas disponibles via Google Drive.'),
+            backgroundColor: AppColors.primaryAmber,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return;
+    }
     setState(() => _sending = true);
     final success = await SyncService.instance.sendCommand(
       widget.establishmentId,
@@ -65,6 +81,18 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
   }
 
   Future<void> _sendPost(String path, Map<String, dynamic> body, String description) async {
+    if (_establishment?.token == 'gdrive') {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Action requise depuis la Kassa. Google Drive est en lecture seule.'),
+            backgroundColor: AppColors.primaryAmber,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return;
+    }
     setState(() => _sending = true);
     final success = await SyncService.instance.sendPost(widget.establishmentId, path, body);
     if (mounted) {
@@ -80,6 +108,18 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
   }
 
   Future<void> _sendPut(String path, Map<String, dynamic> body, String description) async {
+    if (_establishment?.token == 'gdrive') {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Action requise depuis la Kassa. Google Drive est en lecture seule.'),
+            backgroundColor: AppColors.primaryAmber,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return;
+    }
     setState(() => _sending = true);
     final success = await SyncService.instance.sendPut(widget.establishmentId, path, body);
     if (mounted) {
@@ -95,6 +135,18 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
   }
 
   Future<void> _sendDelete(String path, String description) async {
+    if (_establishment?.token == 'gdrive') {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Action requise depuis la Kassa. Google Drive est en lecture seule.'),
+            backgroundColor: AppColors.primaryAmber,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return;
+    }
     setState(() => _sending = true);
     final success = await SyncService.instance.sendDelete(widget.establishmentId, path);
     if (mounted) {
@@ -573,15 +625,7 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
                   subtitle: 'Chat avec vos vendeurs',
                   color: AppColors.primaryBlue,
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ChatOwnerScreen(
-                          shopId: widget.establishmentId,
-                          ownerId: widget.establishmentId,
-                        ),
-                      ),
-                    );
+                    context.push('/business/${widget.establishmentId}/chat');
                   },
                 ),
                 const SizedBox(height: 16),
