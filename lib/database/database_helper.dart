@@ -153,4 +153,39 @@ class DatabaseHelper {
     );
     return maps.map((m) => RemoteCommand.fromMap(m)).toList();
   }
+
+  Future<List<Map<String, dynamic>>> getAllSales() async {
+    final db = await database;
+    try { return await db.query('sales'); } catch (_) { return []; }
+  }
+
+  Future<List<Map<String, dynamic>>> getAllProducts() async {
+    final db = await database;
+    try { return await db.query('products'); } catch (_) { return []; }
+  }
+
+  Future<List<Map<String, dynamic>>> getAllVendors() async {
+    final db = await database;
+    try { return await db.query('vendors'); } catch (_) { return []; }
+  }
+
+  Future<List<Map<String, dynamic>>> getAllExpenses() async {
+    final db = await database;
+    try { return await db.query('expenses'); } catch (_) { return []; }
+  }
+
+  Future<List<Map<String, dynamic>>> getAllPointages() async {
+    final db = await database;
+    try { return await db.query('pointages'); } catch (_) { return []; }
+  }
+
+  Future<List<Map<String, dynamic>>> getAllCustomers() async {
+    final db = await database;
+    try { return await db.query('customers'); } catch (_) { return []; }
+  }
+
+  Future<List<Map<String, dynamic>>> getAllSuppliers() async {
+    final db = await database;
+    try { return await db.query('suppliers'); } catch (_) { return []; }
+  }
 }

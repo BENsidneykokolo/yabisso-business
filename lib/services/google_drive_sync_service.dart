@@ -466,6 +466,37 @@ class GoogleDriveSyncService {
     };
   }
 
+  Future<String> _getOrCreateFolder(drive.DriveApi driveApi) async {
+    final mainQuery = "name = '$_driveFolderName' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    final mainResult = await driveApi.files.list(q: mainQuery);
+
+    String mainFolderId;
+    if (mainResult.files != null && mainResult.files!.isNotEmpty) {
+      mainFolderId = mainResult.files!.first.id!;
+    } else {
+      final mainFolder = drive.File()
+        ..name = _driveFolderName
+        ..mimeType = 'application/vnd.google-apps.folder';
+      final created = await driveApi.files.create(mainFolder);
+      mainFolderId = created.id!;
+    }
+
+    final storeFolderName = 'STORE_${_storeId ?? ''}';
+    if (storeFolderName == 'STORE_' || storeFolderName.isEmpty) return mainFolderId;
+    final storeQuery = "name = '$storeFolderName' and '$mainFolderId' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    final storeResult = await driveApi.files.list(q: storeQuery);
+    if (storeResult.files != null && storeResult.files!.isNotEmpty) {
+      return storeResult.files!.first.id!;
+    }
+
+    final storeFolder = drive.File()
+      ..name = storeFolderName
+      ..parents = [mainFolderId]
+      ..mimeType = 'application/vnd.google-apps.folder';
+    final created = await driveApi.files.create(storeFolder);
+    return created.id!;
+  }
+
   Future<List<Map<String, dynamic>>> fetchProducts() async {
     final rawData = await _readAllLatestFiles();
     final products = rawData['products'] as List<dynamic>? ?? [];
@@ -502,11 +533,157 @@ class GoogleDriveSyncService {
     return List<Map<String, dynamic>>.from(pointages);
   }
 
+  Future<void> pushAllData() async {
+    if (_isSyncing || _authClient == null) return;
+    if (_storeId == null || _storeId!.isEmpty) return;
+
+    final hasNet = await _hasConnectivity();
+    if (!hasNet) return;
+
+    _isSyncing = true;
+    try {
+      final driveApi = drive.DriveApi(_authClient!);
+      final folderId = await _getOrCreateFolder(driveApi);
+      final storeId = _storeId!;
+
+      final db = DatabaseHelper.instance;
+
+      List sales = [];
+      List products = [];
+      List vendors = [];
+      List expenses = [];
+      List pointages = [];
+      List customers = [];
+      List suppliers = [];
+
+      try { sales = await db.getAllSales(); } catch (_) {}
+      try { products = await db.getAllProducts(); } catch (_) {}
+      try { vendors = await db.getAllVendors(); } catch (_) {}
+      try { expenses = await db.getAllExpenses(); } catch (_) {}
+      try { pointages = await db.getAllPointages(); } catch (_) {}
+      try { customers = await db.getAllCustomers(); } catch (_) {}
+      try { suppliers = await db.getAllSuppliers(); } catch (_) {}
+
+      final salesJson = sales.map((s) => {
+        'id': s.id,
+        'vendor_id': s.vendorId,
+        'total': s.total,
+        'discount': s.discount,
+        'received': s.received,
+        'change_given': s.changeGiven,
+        'created_at': s.createdAt,
+      }).toList();
+
+      final productsJson = products.map((p) => {
+        'id': p.id,
+        'name': p.name,
+        'price': p.price,
+        'cost_price': p.costPrice,
+        'stock': p.stock,
+        'stock_alert': p.stockAlert,
+        'photo_path': p.photoPath,
+        'supplier_id': p.supplierId,
+        'category_id': p.categoryId,
+        'created_at': p.createdAt,
+      }).toList();
+
+      final vendorsJson = vendors.map((v) => {
+        'id': v.id,
+        'name': v.name,
+        'role': v.role,
+        'pin_hash': v.pinHash,
+        'color': v.color,
+        'initials': v.initials,
+        'created_at': v.createdAt,
+      }).toList();
+
+      final expensesJson = expenses.map((e) => {
+        'id': e.id,
+        'label': e.label,
+        'amount': e.amount,
+        'category': e.category,
+        'created_at': e.createdAt,
+      }).toList();
+
+      final pointagesJson = pointages.map((p) => {
+        'id': p.id,
+        'vendor_id': p.vendorId,
+        'vendor_name': p.vendorName,
+        'action': p.action,
+        'timestamp': p.timestamp.toIso8601String(),
+        'notes': p.notes,
+      }).toList();
+
+      final customersJson = customers.map((c) => {
+        'id': c.id,
+        'name': c.name,
+        'phone': c.phone,
+        'email': c.email,
+        'loyalty_points': c.loyaltyPoints,
+        'created_at': c.createdAt,
+      }).toList();
+
+      final dataExports = <String, String>{
+        'sales.json': jsonEncode(salesJson),
+        'products.json': jsonEncode(productsJson),
+        'vendors.json': jsonEncode(vendorsJson),
+        'expenses.json': jsonEncode(expensesJson),
+        'pointages.json': jsonEncode(pointagesJson),
+        'customers.json': jsonEncode(customersJson),
+        'sync_meta.json': jsonEncode({
+          'store_id': storeId,
+          'synced_at': DateTime.now().toIso8601String(),
+          'version': '1.0.0',
+          'source': 'proprio',
+        }),
+      };
+
+      for (final entry in dataExports.entries) {
+        final latestName = '${storeId}_${entry.key.replaceAll('.json', '')}_latest.json';
+        final content = entry.value;
+        final bytes = utf8.encode(content);
+        final media = drive.Media(
+          Stream.value(bytes),
+          bytes.length,
+          contentType: 'application/json',
+        );
+
+        final existing = await driveApi.files.list(
+          q: "name = '$latestName' and '$folderId' in parents and trashed = false",
+        );
+
+        if (existing.files != null && existing.files!.isNotEmpty) {
+          await driveApi.files.update(
+            drive.File(),
+            existing.files!.first.id!,
+            uploadMedia: media,
+          );
+        } else {
+          final file = drive.File()
+            ..name = latestName
+            ..parents = [folderId]
+            ..description = 'Yabisso Proprio backup - $storeId';
+
+          await driveApi.files.create(file, uploadMedia: media);
+        }
+      }
+
+      _lastSyncTime = DateTime.now().toIso8601String();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('gdrive_last_sync', _lastSyncTime!);
+    } catch (e) {
+      debugPrint('Proprio push error: $e');
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
   void dispose() {
     stopSync();
     _dashboardStreamController.close();
     _connectionStatusController.close();
     _rawDataStreamController.close();
+    _subscriptionStatusController.close();
     _authClient?.close();
   }
 }
