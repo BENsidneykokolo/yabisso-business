@@ -26,7 +26,16 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
-</dict>
-</plist>
+ 	<key>NSPrincipalClass</key>
+ 	<string>NSApplication</string>
+ 	<key>NSCameraUsageDescription</key>
+ 	<string>Cette app a besoin d'accéder à la caméra pour scanner les QR codes.</string>
+ 	<key>NSPhotoLibraryUsageDescription</key>
+ 	<string>Cette app a besoin d'accéder à vos photos pour sauvegarder des images.</string>
+ 	<key>NSAppTransportSecurity</key>
+ 	<dict>
+ 		<key>NSAllowsArbitraryLoads</key>
+ 		<true/>
+ 	</dict>
+ </dict>
+ </plist>
