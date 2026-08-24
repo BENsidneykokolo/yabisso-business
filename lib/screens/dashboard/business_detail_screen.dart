@@ -24,11 +24,9 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
   DashboardData? _dashboard;
   StreamSubscription<DashboardData>? _subscription;
   StreamSubscription<String>? _statusSubscription;
-  StreamSubscription<Map<String, dynamic>>? _subscriptionStatusSubscription;
   bool _isRefreshing = false;
   String _connectionStatus = 'Connexion...';
   String? _lastError;
-  bool _isSubscriptionValid = false;
 
   List<Map<String, dynamic>> _salesHistory = [];
   List<Map<String, dynamic>> _expensesHistory = [];
@@ -54,7 +52,6 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
   void dispose() {
     _subscription?.cancel();
     _statusSubscription?.cancel();
-    _subscriptionStatusSubscription?.cancel();
     SyncService.instance.stopSync();
     FirestoreSyncService.instance.stopListening();
     GoogleDriveSyncService.instance.stopSync();
@@ -66,14 +63,6 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
     final est = await DatabaseHelper.instance.getEstablishment(widget.establishmentId);
     if (mounted) {
       setState(() => _establishment = est);
-      if (est?.token == 'gdrive') {
-        final lastStatus = GoogleDriveSyncService.instance.lastSubscriptionStatus;
-        if (lastStatus != null && mounted) {
-          final isValid = lastStatus['is_valid'] ?? false;
-          final isUnlimited = lastStatus['is_unlimited'] ?? false;
-          _isSubscriptionValid = isValid && isUnlimited;
-        }
-      }
       _startSync();
     }
   }
@@ -108,13 +97,6 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
       });
       _statusSubscription = GoogleDriveSyncService.instance.connectionStatusStream.listen((status) {
         if (mounted) setState(() => _connectionStatus = status);
-      });
-      _subscriptionStatusSubscription = GoogleDriveSyncService.instance.subscriptionStatusStream.listen((status) {
-        if (mounted) {
-          final isValid = status['is_valid'] ?? false;
-          final isUnlimited = status['is_unlimited'] ?? false;
-          _isSubscriptionValid = isValid && isUnlimited;
-        }
       });
     } else {
       SyncService.instance.startSync(_establishment!);
@@ -171,59 +153,9 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isBlocked = _establishment?.token == 'gdrive' && !_isSubscriptionValid && _establishment != null;
     return Scaffold(
       backgroundColor: const Color(0xFFF0F4F8),
-      body: Stack(
-        children: [
-          _dashboard == null ? _buildLoadingBody() : _buildModernBody(),
-          if (isBlocked)
-            Container(
-              color: Colors.white.withValues(alpha: 0.92),
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.lock_rounded, size: 64, color: AppColors.primaryRed.withValues(alpha: 0.8)),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Abonnement Illimité requis',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.textDark),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Cette boutique n\'a pas d\'abonnement Illimité valide.',
-                        style: TextStyle(fontSize: 15, color: Colors.grey[600]),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Contactez le propriétaire pour activer l\'abonnement Illimité.',
-                        style: TextStyle(fontSize: 14, color: Colors.grey[500]),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 32),
-                      ElevatedButton.icon(
-                        onPressed: () => context.go('/'),
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Réessayer'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryGreen,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      body: _dashboard == null ? _buildLoadingBody() : _buildModernBody(),
       floatingActionButton: _dashboard == null
           ? null
           : FloatingActionButton.extended(

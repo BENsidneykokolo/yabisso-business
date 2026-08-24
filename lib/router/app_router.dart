@@ -11,9 +11,6 @@ import '../screens/remote_control/remote_control_screen.dart';
 import '../screens/settings/owner_settings_screen.dart';
 import '../screens/pointage/pointage_history_screen.dart';
 import '../screens/chat/chat_owner_screen.dart';
-import '../screens/subscription/subscription_required_screen.dart';
-import '../screens/settings/upgrade_required_screen.dart';
-import '../services/version_guard_service.dart';
 
 class AppRouter {
   static Future<bool> _checkAuth(String location) async {
@@ -24,24 +21,6 @@ class AppRouter {
     return pinSet;
   }
 
-  static Future<bool> _checkSubscription(String location) async {
-    if (!location.startsWith('/business/')) return false;
-    final prefs = await SharedPreferences.getInstance();
-
-    // Ne pas bloquer si aucune boutique Drive n'est encore configuree
-    final storeId = prefs.getString('gdrive_store_id') ?? '';
-    if (storeId.isEmpty) return false;
-
-    // Ne pas bloquer si la sync n'a jamais eu lieu (premier lancement)
-    final lastSync = prefs.getString('gdrive_last_sync') ?? '';
-    if (lastSync.isEmpty) return false;
-
-    final hasSub = prefs.getBool('gdrive_has_subscription') ?? false;
-    final isValid = prefs.getBool('gdrive_subscription_is_valid') ?? false;
-    final isUnlimited = prefs.getBool('gdrive_subscription_is_unlimited') ?? false;
-    return !(hasSub && isValid && isUnlimited);
-  }
-
   static final router = GoRouter(
     initialLocation: '/',
     redirect: (context, state) async {
@@ -49,30 +28,12 @@ class AppRouter {
       if (needsAuth && state.matchedLocation != '/pin') {
         return '/pin';
       }
-
-      await VersionGuardService.instance.init();
-      if (VersionGuardService.instance.isBlocked) {
-        return '/upgrade-required';
-      }
-
-      final needsSubscription = await _checkSubscription(state.matchedLocation);
-      if (needsSubscription) {
-        return '/subscription-required';
-      }
       return null;
     },
     routes: [
       GoRoute(
         path: '/pin',
         builder: (context, state) => const PinLockScreen(),
-      ),
-      GoRoute(
-        path: '/subscription-required',
-        builder: (context, state) => const SubscriptionRequiredScreen(),
-      ),
-      GoRoute(
-        path: '/upgrade-required',
-        builder: (context, state) => const UpgradeRequiredScreen(),
       ),
       GoRoute(
         path: '/',
