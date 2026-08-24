@@ -2,13 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../../core/theme/app_theme.dart';
 import '../../database/database_helper.dart';
 import '../../models/establishment.dart';
 import '../../models/dashboard_data.dart';
 import '../../services/sync_service.dart';
 import '../../services/firestore_sync_service.dart';
 import '../../services/google_drive_sync_service.dart';
+import '../../services/proprio_subscription_service.dart';
 
 class BusinessDetailScreen extends StatefulWidget {
   final String establishmentId;
@@ -204,10 +204,12 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 16),
-                    _buildConnectionBadge(),
-                    const SizedBox(height: 16),
-                    _buildMainRevenueCard(),
+                     const SizedBox(height: 16),
+                     _buildConnectionBadge(),
+                     const SizedBox(height: 16),
+                     _buildSubscriptionBadge(),
+                     const SizedBox(height: 16),
+                     _buildMainRevenueCard(),
                     const SizedBox(height: 12),
                     _buildQuickStats(),
                     const SizedBox(height: 20),
@@ -263,6 +265,10 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
         IconButton(
           icon: const Icon(Icons.access_time_rounded, color: Colors.white),
           onPressed: () => context.push('/business/${widget.establishmentId}/pointage'),
+        ),
+        IconButton(
+          icon: const Icon(Icons.card_membership, color: Colors.white),
+          onPressed: () => context.push('/subscription/${widget.establishmentId}'),
         ),
       ],
       flexibleSpace: FlexibleSpaceBar(
@@ -341,6 +347,56 @@ class _BusinessDetailScreenState extends State<BusinessDetailScreen>
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSubscriptionBadge() {
+    return FutureBuilder<bool>(
+      future: ProprioSubscriptionService.instance.isValid,
+      builder: (context, snapshot) {
+        final isActive = snapshot.data ?? false;
+
+        Color bgColor;
+        Color textColor;
+        IconData icon;
+        String label;
+
+        if (isActive) {
+          bgColor = const Color(0xFFE8F5E9);
+          textColor = const Color(0xFF1D9E75);
+          icon = Icons.verified_rounded;
+          label = 'Abonnement Actif';
+        } else {
+          bgColor = Colors.orange.shade50;
+          textColor = Colors.orange.shade800;
+          icon = Icons.lock_clock;
+          label = 'Abonnement Requis';
+        }
+
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: textColor, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(label, style: TextStyle(color: textColor, fontWeight: FontWeight.w600, fontSize: 13)),
+              ),
+              if (!isActive)
+                TextButton(
+                  onPressed: () => context.push('/subscription/${widget.establishmentId}'),
+                  style: TextButton.styleFrom(backgroundColor: textColor, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
+                  child: const Text('Activer', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
