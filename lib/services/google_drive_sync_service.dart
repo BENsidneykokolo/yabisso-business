@@ -49,7 +49,7 @@ class GoogleDriveSyncService {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    _storeId = prefs.getString('gdrive_store_id');
+    _storeId = prefs.getString('store_id') ?? prefs.getString('gdrive_store_id');
     _lastSyncTime = prefs.getString('gdrive_last_sync');
     _googleSignIn = GoogleSignIn(
       clientId: _webClientId,
@@ -163,6 +163,7 @@ class GoogleDriveSyncService {
 
   Future<void> _saveStoreId() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('store_id', _storeId!);
     await prefs.setString('gdrive_store_id', _storeId!);
   }
 
@@ -189,7 +190,6 @@ class GoogleDriveSyncService {
   Future<void> syncNow() async {
     if (_isSyncing || _authClient == null) return;
 
-    // Guard: storeId must be set before syncing
     if (_storeId == null || _storeId!.isEmpty) {
       _connectionStatusController.add('Boutique non configuree. Scannez le QR code Kassa.');
       debugPrint('Google Drive sync skipped: no storeId configured');
@@ -205,6 +205,7 @@ class GoogleDriveSyncService {
     _isSyncing = true;
     _connectionStatusController.add('Synchronisation...');
     try {
+      await pushAllData();
       final rawData = await _readAllLatestFiles();
       if (rawData.isNotEmpty) {
         _rawDataStreamController.add(rawData);
@@ -232,6 +233,25 @@ class GoogleDriveSyncService {
     } catch (e) {
       debugPrint('Google Drive sync error: $e');
       _connectionStatusController.add('Erreur de sync: $e');
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  Future<void> syncAfterAction() async {
+    if (_authClient == null) return;
+    final hasNet = await _hasConnectivity();
+    if (!hasNet) return;
+    _isSyncing = true;
+    try {
+      await pushAllData();
+      await _readAllLatestFiles();
+      _lastSyncTime = DateTime.now().toIso8601String();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('gdrive_last_sync', _lastSyncTime!);
+      debugPrint('Action sync completed');
+    } catch (e) {
+      debugPrint('Action sync error: $e');
     } finally {
       _isSyncing = false;
     }
