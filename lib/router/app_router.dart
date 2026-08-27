@@ -42,6 +42,9 @@ class AppRouter {
       final needsSubscription = await _checkSubscription(state.matchedLocation);
       if (needsSubscription) {
         final businessId = state.pathParameters['id'] ?? '';
+        if (businessId.isEmpty) {
+          return '/subscription';
+        }
         return '/subscription/$businessId';
       }
       return null;
@@ -100,6 +103,10 @@ class AppRouter {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const OwnerSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/subscription',
+        builder: (context, state) => const ProprioSubscriptionScreen(establishmentId: ''),
       ),
       GoRoute(
         path: '/subscription/:businessId',
