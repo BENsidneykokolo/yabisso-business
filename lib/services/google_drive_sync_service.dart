@@ -1,4 +1,4 @@
-ï»¿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -90,7 +90,7 @@ class GoogleDriveSyncService {
       );
 
       debugPrint('Google Drive silent sign-in successful for: ${account.email}');
-      _connectionStatusController.add('ConnectÃ© via Google Drive');
+      _connectionStatusController.add('Connecté via Google Drive');
     } catch (e) {
       debugPrint('Google Drive silent sign-in failed: $e');
     }
@@ -104,7 +104,7 @@ class GoogleDriveSyncService {
       } catch (_) {}
       final account = await _googleSignIn!.signIn();
       if (account == null) {
-        _lastSignInError = 'Connexion annulÃ©e par l\'utilisateur';
+        _lastSignInError = 'Connexion annulée par l\'utilisateur';
         return false;
       }
 
@@ -112,7 +112,7 @@ class GoogleDriveSyncService {
       final accessToken = auth.accessToken;
 
       if (accessToken == null || accessToken.isEmpty) {
-        _lastSignInError = 'Impossible d\'obtenir le token d\'accÃ¨s';
+        _lastSignInError = 'Impossible d\'obtenir le token d\'accès';
         return false;
       }
 
@@ -130,16 +130,16 @@ class GoogleDriveSyncService {
       );
 
       debugPrint('Google Drive Sign-In successful for: ${account.email}');
-      _connectionStatusController.add('ConnectÃ© via Google Drive');
+      _connectionStatusController.add('Connecté via Google Drive');
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('gdrive_connected', true);
       return true;
     } catch (e) {
       debugPrint('Google Drive Sign-In error: $e');
       if (e.toString().contains('sign_in_failed') || e.toString().contains('SIGN_IN_REQUIRED')) {
-        _lastSignInError = 'Ã‰chec de connexion Google Drive. VÃ©rifiez que:\n1. Un compte Google est configurÃ©\n2. Google Play Services est Ã  jour\n3. Connexion Internet active';
+        _lastSignInError = 'Échec de connexion Google Drive. Vérifiez que:\n1. Un compte Google est configuré\n2. Google Play Services est à jour\n3. Connexion Internet active';
       } else if (e.toString().contains('network_error') || e.toString().contains('SocketException')) {
-        _lastSignInError = 'Erreur rÃ©seau. VÃ©rifiez votre connexion Internet.';
+        _lastSignInError = 'Erreur réseau. Vérifiez votre connexion Internet.';
       } else {
         _lastSignInError = 'Erreur: ${e.toString().substring(0, e.toString().length > 100 ? 100 : e.toString().length)}';
       }
@@ -153,7 +153,7 @@ class GoogleDriveSyncService {
     stopSync();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('gdrive_connected', false);
-    _connectionStatusController.add('DÃ©connectÃ©');
+    _connectionStatusController.add('Déconnecté');
   }
 
   void setStoreId(String storeId) {
@@ -228,7 +228,7 @@ class GoogleDriveSyncService {
       _lastSyncTime = DateTime.now().toIso8601String();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('gdrive_last_sync', _lastSyncTime!);
-      _connectionStatusController.add('SynchronisÃ© Ã  ${_formatTime(DateTime.now())}');
+      _connectionStatusController.add('Synchronisé à ${_formatTime(DateTime.now())}');
       debugPrint('Google Drive sync completed at $_lastSyncTime');
     } catch (e) {
       debugPrint('Google Drive sync error: $e');
@@ -241,7 +241,10 @@ class GoogleDriveSyncService {
   Future<void> syncAfterAction() async {
     if (_authClient == null) return;
     final hasNet = await _hasConnectivity();
-    if (!hasNet) return;
+    if (!hasNet) {
+      _connectionStatusController.add('Pas de connexion Internet');
+      return;
+    }
     _isSyncing = true;
     try {
       await pushAllData();
@@ -252,6 +255,7 @@ class GoogleDriveSyncService {
       debugPrint('Action sync completed');
     } catch (e) {
       debugPrint('Action sync error: $e');
+      _connectionStatusController.add('Erreur de sync: $e');
     } finally {
       _isSyncing = false;
     }
@@ -267,8 +271,13 @@ class GoogleDriveSyncService {
     final driveApi = drive.DriveApi(_authClient!);
     final mainQuery = "name = '$_driveFolderName' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
     final mainResult = await driveApi.files.list(q: mainQuery);
+    debugPrint('GDrive DEBUG: storeId = "$_storeId"');
 
-    if (mainResult.files == null || mainResult.files!.isEmpty) return {};
+    if (mainResult.files == null || mainResult.files!.isEmpty) {
+      debugPrint('GDrive DEBUG: dossier racine introuvable');
+      _connectionStatusController.add('Dossier racine Google Drive introuvable');
+      return {};
+    }
 
     final mainFolderId = mainResult.files!.first.id!;
     final storeFolderName = _storeId == null || _storeId!.isEmpty ? '' : 'STORE_$_storeId';
@@ -277,7 +286,11 @@ class GoogleDriveSyncService {
     if (storeFolderName.isNotEmpty) {
       final storeQuery = "name = '$storeFolderName' and '$mainFolderId' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
       final storeResult = await driveApi.files.list(q: storeQuery);
-      if (storeResult.files == null || storeResult.files!.isEmpty) return {};
+      if (storeResult.files == null || storeResult.files!.isEmpty) {
+        debugPrint('GDrive DEBUG: sous-dossier "$storeFolderName" introuvable');
+        _connectionStatusController.add('Sous-dossier "$storeFolderName" introuvable sur Google Drive');
+        return {};
+      }
       folderId = storeResult.files!.first.id!;
     } else {
       folderId = mainFolderId;
@@ -288,7 +301,11 @@ class GoogleDriveSyncService {
       $fields: 'files(id,name)',
     );
 
-    if (files.files == null) return {};
+    if (files.files == null || files.files!.isEmpty) {
+      debugPrint('GDrive DEBUG: aucun fichier _latest.json trouvé');
+      _connectionStatusController.add('Aucune donnee synchronisee trouvee sur Google Drive');
+      return {};
+    }
 
     final rawData = <String, dynamic>{};
     final latestFiles = <String, drive.File>{};
@@ -328,6 +345,7 @@ class GoogleDriveSyncService {
   }
 
   DashboardData _parseDashboardData(Map<String, dynamic> rawData) {
+    debugPrint('GDrive DEBUG: _parseDashboardData keys = ${rawData.keys.toList()}');
     final dashboardJson = rawData['dashboard'] as Map<String, dynamic>?;
     final salesJson = rawData['sales'] as List<dynamic>? ?? [];
     final productsJson = rawData['products'] as List<dynamic>? ?? [];
@@ -555,10 +573,16 @@ class GoogleDriveSyncService {
 
   Future<void> pushAllData() async {
     if (_isSyncing || _authClient == null) return;
-    if (_storeId == null || _storeId!.isEmpty) return;
+    if (_storeId == null || _storeId!.isEmpty) {
+      _connectionStatusController.add('Boutique non configuree');
+      return;
+    }
 
     final hasNet = await _hasConnectivity();
-    if (!hasNet) return;
+    if (!hasNet) {
+      _connectionStatusController.add('Pas de connexion Internet');
+      return;
+    }
 
     _isSyncing = true;
     try {
