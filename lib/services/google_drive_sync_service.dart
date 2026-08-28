@@ -280,7 +280,9 @@ class GoogleDriveSyncService {
     }
 
     final mainFolderId = mainResult.files!.first.id!;
-    final storeFolderName = _storeId == null || _storeId!.isEmpty ? '' : 'STORE_$_storeId';
+    final storeFolderName = _storeId == null || _storeId!.isEmpty
+        ? ''
+        : (_storeId!.startsWith('STORE_') ? _storeId! : 'STORE_$_storeId');
 
     String folderId;
     if (storeFolderName.isNotEmpty) {
@@ -519,7 +521,9 @@ class GoogleDriveSyncService {
       mainFolderId = created.id!;
     }
 
-    final storeFolderName = 'STORE_${_storeId ?? ''}';
+    final storeFolderName = _storeId == null || _storeId!.isEmpty
+        ? ''
+        : (_storeId!.startsWith('STORE_') ? _storeId! : 'STORE_$_storeId');
     if (storeFolderName == 'STORE_' || storeFolderName.isEmpty) return mainFolderId;
     final storeQuery = "name = '$storeFolderName' and '$mainFolderId' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
     final storeResult = await driveApi.files.list(q: storeQuery);
