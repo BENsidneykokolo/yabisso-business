@@ -381,8 +381,6 @@ class GoogleDriveSyncService {
       costsToday = (costs['today'] ?? 0).toDouble();
       costsWeek = (costs['week'] ?? 0).toDouble();
       costsMonth = (costs['month'] ?? 0).toDouble();
-      expensesToday = (costs['today'] ?? 0).toDouble();
-      expensesMonth = (costs['month'] ?? 0).toDouble();
       salesToday = salesCount['today'] ?? 0;
       lowStock = totals['low_stock'] ?? 0;
     } else {
@@ -403,19 +401,25 @@ class GoogleDriveSyncService {
         if (createdAt.compareTo(monthStart) >= 0) revenueMonth += total;
       }
 
-      for (final expense in expensesJson) {
-        final createdAt = expense['created_at'] ?? '';
-        final amount = (expense['amount'] ?? 0).toDouble();
-        if (createdAt.compareTo(todayStart) >= 0) expensesToday += amount;
-        if (createdAt.compareTo(monthStart) >= 0) expensesMonth += amount;
-      }
-
       for (final product in productsJson) {
         final stock = product['stock'] ?? 0;
         final stockAlert = product['stock_alert'] ?? 10;
         if (stock <= 0) outOfStock++;
         else if (stock <= stockAlert) lowStock++;
       }
+    }
+
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final monthStart = DateTime(now.year, now.month, 1);
+    final todayStartStr = DateTime(now.year, now.month, now.day).toIso8601String();
+    final monthStartStr = DateTime(now.year, now.month, 1).toIso8601String();
+
+    for (final expense in expensesJson) {
+      final createdAt = expense['created_at'] ?? '';
+      final amount = (expense['amount'] ?? 0).toDouble();
+      if (createdAt.compareTo(todayStartStr) >= 0) expensesToday += amount;
+      if (createdAt.compareTo(monthStartStr) >= 0) expensesMonth += amount;
     }
 
     final now = DateTime.now();
