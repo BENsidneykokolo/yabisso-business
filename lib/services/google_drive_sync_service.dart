@@ -316,7 +316,8 @@ class GoogleDriveSyncService {
       final fileName = file.name!;
       if (!fileName.endsWith('_latest.json')) continue;
 
-      final baseName = fileName.substring(0, fileName.length - 11);
+      const suffix = '_latest.json';
+      final baseName = fileName.substring(0, fileName.length - suffix.length);
       final lastUnderscore = baseName.lastIndexOf('_');
       if (lastUnderscore <= 0 || lastUnderscore == baseName.length - 1) continue;
       final dataType = baseName.substring(lastUnderscore + 1);
