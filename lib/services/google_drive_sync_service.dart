@@ -360,6 +360,9 @@ class GoogleDriveSyncService {
     double revenueToday = 0;
     double revenueWeek = 0;
     double revenueMonth = 0;
+    double costsToday = 0;
+    double costsWeek = 0;
+    double costsMonth = 0;
     double expensesToday = 0;
     double expensesMonth = 0;
     int salesToday = 0;
@@ -375,6 +378,9 @@ class GoogleDriveSyncService {
       revenueToday = (revenue['today'] ?? 0).toDouble();
       revenueWeek = (revenue['week'] ?? 0).toDouble();
       revenueMonth = (revenue['month'] ?? 0).toDouble();
+      costsToday = (costs['today'] ?? 0).toDouble();
+      costsWeek = (costs['week'] ?? 0).toDouble();
+      costsMonth = (costs['month'] ?? 0).toDouble();
       expensesToday = (costs['today'] ?? 0).toDouble();
       expensesMonth = (costs['month'] ?? 0).toDouble();
       salesToday = salesCount['today'] ?? 0;
@@ -473,8 +479,8 @@ class GoogleDriveSyncService {
       outOfStockProducts: outOfStock,
       expensesToday: expensesToday,
       expensesMonth: expensesMonth,
-      netProfitToday: revenueToday - expensesToday,
-      netProfitMonth: revenueMonth - expensesMonth,
+      netProfitToday: revenueToday - costsToday - expensesToday,
+      netProfitMonth: revenueMonth - costsMonth - expensesMonth,
       lastUpdated: DateTime.now(),
       alerts: alerts,
     );
