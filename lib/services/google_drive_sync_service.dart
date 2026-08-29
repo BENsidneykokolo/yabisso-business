@@ -705,6 +705,7 @@ class GoogleDriveSyncService {
             drive.File(),
             existing.files!.first.id!,
             uploadMedia: media,
+            uploadOptions: drive.UploadOptions.resumable,
           );
         } else {
           final file = drive.File()
@@ -712,7 +713,11 @@ class GoogleDriveSyncService {
             ..parents = [folderId]
             ..description = 'Yabisso Proprio backup - $storeId';
 
-          await driveApi.files.create(file, uploadMedia: media);
+          await driveApi.files.create(
+            file,
+            uploadMedia: media,
+            uploadOptions: drive.UploadOptions.resumable,
+          );
         }
       }
 
