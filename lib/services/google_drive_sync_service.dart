@@ -374,6 +374,7 @@ class GoogleDriveSyncService {
       final costs = dashboardJson['costs'] as Map<String, dynamic>? ?? {};
       final salesCount = dashboardJson['sales_count'] as Map<String, dynamic>? ?? {};
       final totals = dashboardJson['totals'] as Map<String, dynamic>? ?? {};
+      final profit = dashboardJson['profit'] as Map<String, dynamic>? ?? {};
 
       revenueToday = (revenue['today'] ?? 0).toDouble();
       revenueWeek = (revenue['week'] ?? 0).toDouble();
@@ -422,9 +423,6 @@ class GoogleDriveSyncService {
       if (createdAt.compareTo(monthStartStr) >= 0) expensesMonth += amount;
     }
 
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-
     final vendorLastAction = <String, String>{};
     final vendorLastTimestamp = <String, DateTime>{};
     for (final p in pointagesJson) {
@@ -469,6 +467,13 @@ class GoogleDriveSyncService {
       ));
     }
 
+    final netProfitToday = dashboardJson != null && profit.isNotEmpty
+        ? (profit['today'] ?? revenueToday - costsToday)
+        : revenueToday - costsToday - expensesToday;
+    final netProfitMonth = dashboardJson != null && profit.isNotEmpty
+        ? (profit['month'] ?? revenueMonth - costsMonth)
+        : revenueMonth - costsMonth - expensesMonth;
+
     return DashboardData(
       establishmentId: _storeId ?? '',
       revenueToday: revenueToday,
@@ -483,8 +488,8 @@ class GoogleDriveSyncService {
       outOfStockProducts: outOfStock,
       expensesToday: expensesToday,
       expensesMonth: expensesMonth,
-      netProfitToday: revenueToday - costsToday - expensesToday,
-      netProfitMonth: revenueMonth - costsMonth - expensesMonth,
+      netProfitToday: netProfitToday,
+      netProfitMonth: netProfitMonth,
       lastUpdated: DateTime.now(),
       alerts: alerts,
     );
