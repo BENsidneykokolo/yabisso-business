@@ -365,6 +365,10 @@ class GoogleDriveSyncService {
     double costsMonth = 0;
     double expensesToday = 0;
     double expensesMonth = 0;
+    double profitToday = 0;
+    double profitMonth = 0;
+    double grossProfitToday = 0;
+    double grossProfitMonth = 0;
     int salesToday = 0;
     int lowStock = 0;
     int outOfStock = 0;
@@ -372,6 +376,7 @@ class GoogleDriveSyncService {
     if (dashboardJson != null) {
       final revenue = dashboardJson['revenue'] as Map<String, dynamic>? ?? {};
       final costs = dashboardJson['costs'] as Map<String, dynamic>? ?? {};
+      final profit = dashboardJson['profit'] as Map<String, dynamic>? ?? {};
       final salesCount = dashboardJson['sales_count'] as Map<String, dynamic>? ?? {};
       final totals = dashboardJson['totals'] as Map<String, dynamic>? ?? {};
 
@@ -381,6 +386,11 @@ class GoogleDriveSyncService {
       costsToday = (costs['today'] ?? 0).toDouble();
       costsWeek = (costs['week'] ?? 0).toDouble();
       costsMonth = (costs['month'] ?? 0).toDouble();
+      // Kassa dashboard JSON sends profit = revenue - costs (gross profit, without expenses)
+      // Kassa analysis screen shows net profit = revenue - costs - expenses
+      // Store gross profit from JSON; net profit calculated after expenses are accumulated
+      grossProfitToday = (profit['today'] ?? 0).toDouble();
+      grossProfitMonth = (profit['month'] ?? 0).toDouble();
       salesToday = salesCount['today'] ?? 0;
       lowStock = totals['low_stock'] ?? 0;
     } else {
@@ -422,8 +432,16 @@ class GoogleDriveSyncService {
       if (createdAt.compareTo(monthStartStr) >= 0) expensesMonth += amount;
     }
 
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
+    // Calculate net profit to match Kassa's analysis screen:
+    // profit = revenue - costs - expenses (if dashboardJson provided gross profit, subtract expenses;
+    // otherwise calculate from revenue and costs)
+    if (dashboardJson != null) {
+      profitToday = grossProfitToday - expensesToday;
+      profitMonth = grossProfitMonth - expensesMonth;
+    } else {
+      profitToday = revenueToday - costsToday - expensesToday;
+      profitMonth = revenueMonth - costsMonth - expensesMonth;
+    }
 
     final vendorLastAction = <String, String>{};
     final vendorLastTimestamp = <String, DateTime>{};
@@ -483,8 +501,8 @@ class GoogleDriveSyncService {
       outOfStockProducts: outOfStock,
       expensesToday: expensesToday,
       expensesMonth: expensesMonth,
-      netProfitToday: revenueToday - costsToday - expensesToday,
-      netProfitMonth: revenueMonth - costsMonth - expensesMonth,
+      netProfitToday: profitToday,
+      netProfitMonth: profitMonth,
       lastUpdated: DateTime.now(),
       alerts: alerts,
     );
