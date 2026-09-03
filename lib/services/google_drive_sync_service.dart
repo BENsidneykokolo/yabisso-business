@@ -177,7 +177,12 @@ class GoogleDriveSyncService {
   }
 
   Future<void> syncNow() async {
-    if (_isSyncing || _authClient == null) return;
+    if (_isSyncing) return;
+
+    if (_authClient == null) {
+      await _trySilentSignIn();
+      if (_authClient == null) return;
+    }
 
     if (_storeId == null || _storeId!.isEmpty) {
       _connectionStatusController.add('Boutique non configurée. Scannez le QR code Kassa.');
@@ -349,9 +354,6 @@ class GoogleDriveSyncService {
     double revenueToday = 0;
     double revenueWeek = 0;
     double revenueMonth = 0;
-    double costsToday = 0;
-    double costsWeek = 0;
-    double costsMonth = 0;
     double expensesToday = 0;
     double expensesMonth = 0;
     double profitToday = 0;
@@ -362,7 +364,6 @@ class GoogleDriveSyncService {
 
     if (dashboardJson != null) {
       final revenue = dashboardJson['revenue'] as Map<String, dynamic>? ?? {};
-      final costs = dashboardJson['costs'] as Map<String, dynamic>? ?? {};
       final profit = dashboardJson['profit'] as Map<String, dynamic>? ?? {};
       final salesCount = dashboardJson['sales_count'] as Map<String, dynamic>? ?? {};
       final totals = dashboardJson['totals'] as Map<String, dynamic>? ?? {};
@@ -370,9 +371,6 @@ class GoogleDriveSyncService {
       revenueToday = (revenue['today'] ?? 0).toDouble();
       revenueWeek = (revenue['week'] ?? 0).toDouble();
       revenueMonth = (revenue['month'] ?? 0).toDouble();
-      costsToday = (costs['today'] ?? 0).toDouble();
-      costsWeek = (costs['week'] ?? 0).toDouble();
-      costsMonth = (costs['month'] ?? 0).toDouble();
       profitToday = (profit['today'] ?? 0).toDouble();
       profitMonth = (profit['month'] ?? 0).toDouble();
       salesToday = salesCount['today'] ?? 0;
@@ -405,7 +403,6 @@ class GoogleDriveSyncService {
 
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
-    final monthStart = DateTime(now.year, now.month, 1);
     final todayStartStr = DateTime(now.year, now.month, now.day).toIso8601String();
     final monthStartStr = DateTime(now.year, now.month, 1).toIso8601String();
 
@@ -416,6 +413,10 @@ class GoogleDriveSyncService {
       if (createdAt.compareTo(monthStartStr) >= 0) expensesMonth += amount;
     }
 
+    if (dashboardJson == null) {
+      profitToday = revenueToday - expensesToday;
+      profitMonth = revenueMonth - expensesMonth;
+    }
     final vendorLastAction = <String, String>{};
     final vendorLastTimestamp = <String, DateTime>{};
     for (final p in pointagesJson) {
@@ -604,7 +605,6 @@ class GoogleDriveSyncService {
       List expenses = [];
       List pointages = [];
       List customers = [];
-      List suppliers = [];
 
       try { sales = await db.getAllSales(); } catch (_) {}
       try { products = await db.getAllProducts(); } catch (_) {}
@@ -612,7 +612,6 @@ class GoogleDriveSyncService {
       try { expenses = await db.getAllExpenses(); } catch (_) {}
       try { pointages = await db.getAllPointages(); } catch (_) {}
       try { customers = await db.getAllCustomers(); } catch (_) {}
-      try { suppliers = await db.getAllSuppliers(); } catch (_) {}
 
       final salesJson = sales.map((s) => {
         'id': s.id,
