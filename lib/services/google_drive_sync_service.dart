@@ -15,7 +15,6 @@ class GoogleDriveSyncService {
   GoogleDriveSyncService._();
 
   Timer? _syncTimer;
-  GoogleSignIn? _googleSignIn;
   AuthClient? _authClient;
   bool _isSyncing = false;
   String? _storeId;
@@ -28,6 +27,7 @@ class GoogleDriveSyncService {
 
   static const String _driveFolderName = 'YabissoSync';
   static const String _webClientId = '619625415079-tc4if41m9166l8jq4edp6jdad9lkpbga.apps.googleusercontent.com';
+  static const _driveScope = 'https://www.googleapis.com/auth/drive.file';
 
   final _dashboardStreamController = StreamController<DashboardData>.broadcast();
   Stream<DashboardData> get dashboardStream => _dashboardStreamController.stream;
@@ -51,15 +51,7 @@ class GoogleDriveSyncService {
     final prefs = await SharedPreferences.getInstance();
     _storeId = prefs.getString('store_id') ?? prefs.getString('gdrive_store_id');
     _lastSyncTime = prefs.getString('gdrive_last_sync');
-    _googleSignIn = GoogleSignIn(
-      clientId: _webClientId,
-      scopes: [
-        'email',
-        'profile',
-        'https://www.googleapis.com/auth/drive.file',
-      ],
-      signInOption: SignInOption.standard,
-    );
+    await GoogleSignIn.instance.initialize(clientId: _webClientId);
 
     final wasConnected = prefs.getBool('gdrive_connected') ?? false;
     if (wasConnected) {
@@ -67,30 +59,33 @@ class GoogleDriveSyncService {
     }
   }
 
+  Future<GoogleSignInAccount?> _getAuthenticatedAccount() async {
+    final account = await GoogleSignIn.instance.attemptLightweightAuthentication();
+    if (account == null) return null;
+    final authz = await account.authorizationClient.authorizationForScopes([_driveScope]);
+    if (authz == null || authz.accessToken.isEmpty) return null;
+    _authClient = authenticatedClient(
+      http.Client(),
+      AccessCredentials(
+        AccessToken(
+          'Bearer',
+          authz.accessToken,
+          DateTime.now().toUtc().add(const Duration(hours: 1)),
+        ),
+        null,
+        [_driveScope],
+      ),
+    );
+    return account;
+  }
+
   Future<void> _trySilentSignIn() async {
     try {
-      final account = await _googleSignIn!.signInSilently();
+      final account = await _getAuthenticatedAccount();
       if (account == null) return;
 
-      final auth = await account.authentication;
-      final accessToken = auth.accessToken;
-      if (accessToken == null || accessToken.isEmpty) return;
-
-      _authClient = authenticatedClient(
-        http.Client(),
-        AccessCredentials(
-          AccessToken(
-            'Bearer',
-            accessToken,
-            DateTime.now().toUtc().add(const Duration(hours: 1)),
-          ),
-          null,
-          ['https://www.googleapis.com/auth/drive.file'],
-        ),
-      );
-
       debugPrint('Google Drive silent sign-in successful for: ${account.email}');
-      _connectionStatusController.add('ConnectÈ via Google Drive');
+      _connectionStatusController.add('Connect√© via Google Drive');
     } catch (e) {
       debugPrint('Google Drive silent sign-in failed: $e');
     }
@@ -100,19 +95,13 @@ class GoogleDriveSyncService {
     _lastSignInError = null;
     try {
       try {
-        await _googleSignIn!.disconnect();
+        await GoogleSignIn.instance.disconnect();
       } catch (_) {}
-      final account = await _googleSignIn!.signIn();
-      if (account == null) {
-        _lastSignInError = 'Connexion annulÈe par l\'utilisateur';
-        return false;
-      }
+      final account = await GoogleSignIn.instance.authenticate(scopeHint: [_driveScope]);
 
-      final auth = await account.authentication;
-      final accessToken = auth.accessToken;
-
-      if (accessToken == null || accessToken.isEmpty) {
-        _lastSignInError = 'Impossible d\'obtenir le token d\'accËs';
+      final authz = await account.authorizationClient.authorizationForScopes([_driveScope]);
+      if (authz == null || authz.accessToken.isEmpty) {
+        _lastSignInError = 'Impossible d\'obtenir le token d\'acc√®s';
         return false;
       }
 
@@ -121,25 +110,25 @@ class GoogleDriveSyncService {
         AccessCredentials(
           AccessToken(
             'Bearer',
-            accessToken,
+            authz.accessToken,
             DateTime.now().toUtc().add(const Duration(hours: 1)),
           ),
           null,
-          ['https://www.googleapis.com/auth/drive.file'],
+          [_driveScope],
         ),
       );
 
       debugPrint('Google Drive Sign-In successful for: ${account.email}');
-      _connectionStatusController.add('ConnectÈ via Google Drive');
+      _connectionStatusController.add('Connect√© via Google Drive');
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('gdrive_connected', true);
       return true;
     } catch (e) {
       debugPrint('Google Drive Sign-In error: $e');
       if (e.toString().contains('sign_in_failed') || e.toString().contains('SIGN_IN_REQUIRED')) {
-        _lastSignInError = '…chec de connexion Google Drive. VÈrifiez que:\n1. Un compte Google est configurÈ\n2. Google Play Services est ‡ jour\n3. Connexion Internet active';
+        _lastSignInError = '√âchec de connexion Google Drive. V√©rifiez que:\n1. Un compte Google est configur√©\n2. Google Play Services est √† jour\n3. Connexion Internet active';
       } else if (e.toString().contains('network_error') || e.toString().contains('SocketException')) {
-        _lastSignInError = 'Erreur rÈseau. VÈrifiez votre connexion Internet.';
+        _lastSignInError = 'Erreur r√©seau. V√©rifiez votre connexion Internet.';
       } else {
         _lastSignInError = 'Erreur: ${e.toString().substring(0, e.toString().length > 100 ? 100 : e.toString().length)}';
       }
@@ -148,12 +137,12 @@ class GoogleDriveSyncService {
   }
 
   Future<void> signOut() async {
-    await _googleSignIn?.signOut();
+    await GoogleSignIn.instance.signOut();
     _authClient = null;
     stopSync();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('gdrive_connected', false);
-    _connectionStatusController.add('DÈconnectÈ');
+    _connectionStatusController.add('D√©connect√©');
   }
 
   void setStoreId(String storeId) {
@@ -191,7 +180,7 @@ class GoogleDriveSyncService {
     if (_isSyncing || _authClient == null) return;
 
     if (_storeId == null || _storeId!.isEmpty) {
-      _connectionStatusController.add('Boutique non configuree. Scannez le QR code Kassa.');
+      _connectionStatusController.add('Boutique non configur√©e. Scannez le QR code Kassa.');
       debugPrint('Google Drive sync skipped: no storeId configured');
       return;
     }
@@ -228,7 +217,7 @@ class GoogleDriveSyncService {
       _lastSyncTime = DateTime.now().toIso8601String();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('gdrive_last_sync', _lastSyncTime!);
-      _connectionStatusController.add('SynchronisÈ ‡ ${_formatTime(DateTime.now())}');
+      _connectionStatusController.add('Synchronis√© √† ${_formatTime(DateTime.now())}');
       debugPrint('Google Drive sync completed at $_lastSyncTime');
     } catch (e) {
       debugPrint('Google Drive sync error: $e');
@@ -239,7 +228,7 @@ class GoogleDriveSyncService {
   }
 
   Future<void> syncAfterAction() async {
-    if (_authClient == null) return;
+    if (_isSyncing || _authClient == null) return;
     final hasNet = await _hasConnectivity();
     if (!hasNet) {
       _connectionStatusController.add('Pas de connexion Internet');
@@ -304,8 +293,8 @@ class GoogleDriveSyncService {
     );
 
     if (files.files == null || files.files!.isEmpty) {
-      debugPrint('GDrive DEBUG: aucun fichier _latest.json trouvÈ');
-      _connectionStatusController.add('Aucune donnee synchronisee trouvee sur Google Drive');
+      debugPrint('GDrive DEBUG: aucun fichier _latest.json trouv√©');
+      _connectionStatusController.add('Aucune donn√©e synchronis√©e trouv√©e sur Google Drive');
       return {};
     }
 
@@ -365,6 +354,8 @@ class GoogleDriveSyncService {
     double costsMonth = 0;
     double expensesToday = 0;
     double expensesMonth = 0;
+    double profitToday = 0;
+    double profitMonth = 0;
     int salesToday = 0;
     int lowStock = 0;
     int outOfStock = 0;
@@ -372,6 +363,7 @@ class GoogleDriveSyncService {
     if (dashboardJson != null) {
       final revenue = dashboardJson['revenue'] as Map<String, dynamic>? ?? {};
       final costs = dashboardJson['costs'] as Map<String, dynamic>? ?? {};
+      final profit = dashboardJson['profit'] as Map<String, dynamic>? ?? {};
       final salesCount = dashboardJson['sales_count'] as Map<String, dynamic>? ?? {};
       final totals = dashboardJson['totals'] as Map<String, dynamic>? ?? {};
 
@@ -381,6 +373,8 @@ class GoogleDriveSyncService {
       costsToday = (costs['today'] ?? 0).toDouble();
       costsWeek = (costs['week'] ?? 0).toDouble();
       costsMonth = (costs['month'] ?? 0).toDouble();
+      profitToday = (profit['today'] ?? 0).toDouble();
+      profitMonth = (profit['month'] ?? 0).toDouble();
       salesToday = salesCount['today'] ?? 0;
       lowStock = totals['low_stock'] ?? 0;
     } else {
@@ -421,9 +415,6 @@ class GoogleDriveSyncService {
       if (createdAt.compareTo(todayStartStr) >= 0) expensesToday += amount;
       if (createdAt.compareTo(monthStartStr) >= 0) expensesMonth += amount;
     }
-
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
 
     final vendorLastAction = <String, String>{};
     final vendorLastTimestamp = <String, DateTime>{};
@@ -483,8 +474,8 @@ class GoogleDriveSyncService {
       outOfStockProducts: outOfStock,
       expensesToday: expensesToday,
       expensesMonth: expensesMonth,
-      netProfitToday: revenueToday - costsToday - expensesToday,
-      netProfitMonth: revenueMonth - costsMonth - expensesMonth,
+      netProfitToday: profitToday,
+      netProfitMonth: profitMonth,
       lastUpdated: DateTime.now(),
       alerts: alerts,
     );
@@ -589,7 +580,7 @@ class GoogleDriveSyncService {
   Future<void> pushAllData() async {
     if (_isSyncing || _authClient == null) return;
     if (_storeId == null || _storeId!.isEmpty) {
-      _connectionStatusController.add('Boutique non configuree');
+      _connectionStatusController.add('Boutique non configur√©e');
       return;
     }
 
